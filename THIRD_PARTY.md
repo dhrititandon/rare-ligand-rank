@@ -11,36 +11,56 @@ was either replaced or left out. Licence states below were checked on
 | --- | --- | --- | --- |
 | MHCflurry 2.0 | Apache-2.0 | no, fetched by `setup.sh` | none; commercial use permitted |
 | ProteaSMM matrices (via epytope) | BSD-3-Clause | yes | retain the copyright notice, which `processing/data/epytope_LICENSE.txt` does |
-| NetCleave | **none published** | no, you supply a checkout | **unresolved — see below** |
+| NetCleave | stated open source in the paper, **no licence named** | no, you supply a checkout | fine to run and cite; the licence matters only if you redistribute it — see below |
 | UniProt-derived tables | CC BY 4.0 | yes | attribution |
 | Signal-peptide model | fitted here from UniProt | yes | attribution, as above |
 | numpy, pandas | BSD-3-Clause | no, installed by `setup.sh` | none |
 
-Two entries need a decision rather than an acknowledgement: **NetCleave**, and
-**your own licence for this repository**, which does not exist yet.
+One entry needs a decision rather than an acknowledgement: **your own licence
+for this repository**, which does not exist yet. NetCleave needs one question
+answered, which does not block use.
 
-## The one unresolved licence: NetCleave
+## NetCleave: stated open source, no licence named
 
-NetCleave is described as MIT on the BSC page, but the upstream repository
+The authors state in the peer-reviewed paper that the code is open source and
+freely available at the repository, in the title, the abstract and the
+discussion:
+
+> Amengual-Rigo P, Guallar V. *NetCleave: an open-source algorithm for
+> predicting C-terminal antigen processing for MHC-I and MHC-II.* Sci Rep
+> 2021;11:13126. https://doi.org/10.1038/s41598-021-92632-y
+
+That is a published statement of intent by the copyright holders, which is a
+good deal stronger than a claim on a project web page. Treat the authors'
+intent as settled.
+
+What is still missing is **which** open-source licence. The repository
 [`pepamengual/NetCleave`](https://github.com/pepamengual/NetCleave) publishes no
-LICENSE file, which GitHub confirms as of 2026-12-17. "MIT on a web page, no
-LICENSE in the repository" is not a grant you can rely on in a paper or pass on
-to anyone who clones this.
+LICENSE file, confirmed 2026-12-17, and the paper names no licence either.
+"Open source" spans licences with materially different obligations: MIT lets
+you fold code into a permissively licensed project, GPL requires the result to
+be GPL, and some licences restrict commercial use. Intent to share does not by
+itself tell you which of those applies.
 
 What that does and does not affect:
 
-- **Running it** is fine. No NetCleave weights or code are redistributed here;
-  `processing/netcleave_np.py` is a reimplementation of the forward pass, and
-  you point `--netcleave-repo` at your own checkout.
-- **Publishing work built on it** is the exposure. Email Pau Amengual-Rigo and
-  Víctor Guallar for written confirmation of the terms before a manuscript goes
-  out. One reply settles it.
-- **A third-party wrapper** at `Rbbt-Workflows/NetCleave` does carry MIT, but a
-  wrapper cannot license code it does not own, so it is not a substitute.
-- **If you need to avoid the question entirely**, run with
-  `--no-processing-terms` or without `--netcleave-repo`. The cleavage term then
-  comes from MHCflurry's presentation score instead, which is Apache-2.0, and
-  `term_source` on every row records that it did.
+- **Running it: no issue.** The authors say to use it, and nothing of NetCleave
+  is redistributed here. `processing/netcleave_np.py` is a reimplementation of
+  the published forward pass, and the weights are loaded at run time from your
+  own checkout.
+- **Academic use and publication: low risk.** Cite the paper. The authors'
+  published statement covers the normal academic case.
+- **Redistributing their code, or relicensing anything derived from it:** this
+  is where the missing licence bites, because the obligations differ by
+  licence. If this repository ever vendors NetCleave rather than pointing at a
+  checkout, settle the licence first.
+- **A reply from the authors naming the licence closes it.** One sentence:
+  which licence applies to the repository. Pau Amengual-Rigo and Víctor
+  Guallar, Barcelona Supercomputing Center. Worth sending before a manuscript,
+  not worth blocking work on.
+- **A third-party wrapper** at `Rbbt-Workflows/NetCleave` carries MIT, but a
+  wrapper cannot license code it does not own, so it does not answer the
+  question.
 
 ## What was deliberately avoided, and why
 
@@ -102,10 +122,10 @@ bundled; you supply your own NetCleave checkout with `--netcleave-repo`.
 - **Cite:** Amengual-Rigo P, Guallar V. *NetCleave: an open-source algorithm
   for predicting C-terminal antigen processing for MHC-I and MHC-II.* Sci Rep
   2021;11:13126.
-- **ACTION — licence.** NetCleave is described as MIT on the BSC page but the
-  repository ships no LICENSE file. Email the authors for written
-  confirmation before publishing work built on it. This port is why the
-  question arises even though no NetCleave weights are redistributed here.
+- **Licence.** The paper states the code is open source and freely available,
+  but names no licence, and the repository publishes no LICENSE file. See
+  "NetCleave: stated open source, no licence named" above. Running and citing
+  it is fine; the licence matters only for redistribution.
 
 ### Signal-peptide model — `processing/signalp_free/`
 

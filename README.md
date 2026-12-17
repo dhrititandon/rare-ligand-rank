@@ -476,7 +476,7 @@ python run_pipeline.py ... --processing-terms \
 
 | option | what it adds |
 | --- | --- |
-| `--netcleave-repo` | `proc_netcleave`, a proteasomal cleavage score. **Not bundled**: NetCleave is MIT on the BSC page but ships no LICENSE file, so you supply your own checkout. Its numpy reimplementation was checked against upstream tensorflow on 500 contexts, max abs difference 2.2e-07. |
+| `--netcleave-repo` | `proc_netcleave`, a proteasomal cleavage score. **Not bundled**: the NetCleave paper states the code is open source but names no licence and the repository has no LICENSE file, so you supply your own checkout rather than having one redistributed to you. See [THIRD_PARTY.md](THIRD_PARTY.md). Its numpy reimplementation was checked against upstream tensorflow on 500 contexts, max abs difference 2.2e-07. |
 | `--uniprot-signal` | signal-peptide and transmembrane annotation for 20,188 genes. Bundled, no licensed tool needed. |
 | `--signalp` | SignalP 6.0 output, for ORFs absent from UniProt: the novel and non-coding classes. Without it the bundled licence-free model is run instead; `--no-signal-prediction` turns that off, and `--signal-threshold` moves its cutoff from the default 0.9. |
 | `--erap1` | per-patient ERAP1 genotype. Without it the population average is used. |
@@ -517,109 +517,3 @@ A related finding from the same paper, which the processing terms already
 respect: proteasomes appear unlikely to generate ligands ending in lysine, with
 TPPII the suggested alternative route. So a charged C-terminus is not grounds
 for penalising a candidate, and nothing here penalises one.
-
-### Signal peptides on ORFs that are not in UniProt
-
-SignalP 6.0 and Phobius both need an academic licence, and DeepSig pins a
-Python and TensorFlow that no longer install, so a model fitted on UniProt's
-own human signal-peptide annotations is bundled instead. It writes SignalP
-6.0's output format, so real SignalP output can be dropped in via `--signalp`
-with nothing else changing.
-
-The pipeline writes `novel_orfs.faa`, one protein record per de novo ORF named
-by its `orf_id`, and runs the model on it. The id is per ORF rather than per
-gene on purpose: one transcript can carry several ORFs across strands and
-frames, and a signal-peptide call belongs to the ORF a peptide actually came
-from, not to the locus.
-
-Cross-validated on 20,058 reviewed human proteins: presence AUC 0.973, and
-0.937 against transmembrane-only negatives; cleavage site exact 0.753, within
-±2 0.863. The default threshold of 0.9 gives precision 0.93 at recall 0.54, and
-is set high deliberately, because a positive call lifts the cleavage constraint
-and so pushes a row **up** the ranking, which makes a false positive costlier
-than a miss. About 70% of its false positives are transmembrane proteins, whose
-N-terminal hydrophobic helix resembles a signal peptide's h-region; that is the
-confusion Phobius exists to fix and this model does not fix it.
-
-Do not read any of those figures as accuracy on lincRNA microproteins. They are
-measured on reviewed UniProt entries, which are curated and enriched for
-secreted proteins, and uncurated microproteins are not represented in them at
-all.
-
-**What it takes to fire.** The call is resolved by `orf_id`, in preference to
-`gene`: for a de novo ORF the gene column is either empty or whatever gene the
-ORF overlaps, and matching that would attach an unrelated protein's signal
-peptide to the ORF, which is a wrong call in the promoting direction. Placing
-the call inside the ORF then needs the sequence, which comes from
-`--orf-proteins`; the pipeline passes `novel_orfs.faa` for you, including when
-you bring your own `--signalp` output. Give `--signalp` on its own and the run
-says the call cannot be placed and leaves those rows mature, rather than
-reaching nothing in silence.
-
-Verified on the fixture: of 119 intergenic rows, 8 inside the predicted signal
-peptide get `cterm_constraint_applies = 0`, 8 straddling the cleavage site stay
-mature with the constraint on, and 103 mature rows keep it. Annotated and
-junction rows are untouched.
-
-The gate is still only as good as the model behind it, which finds about half
-of real signal peptides at the default threshold and mistakes membrane anchors
-for them.
-
-### The signal-peptide gate, for genes that are in UniProt
-
-A peptide cut out of a signal peptide reaches MHC without the proteasome, so a
-low C-terminal cleavage score is not evidence against it. Those rows get
-`cterm_constraint_applies = 0` and `--honour-cterm-constraint` stops the
-cleavage term being applied to them.
-
-This is deliberately narrow. The flag is 0 only for peptides lying **inside**
-the annotated signal peptide, which is 2.9% of 9mer positions in
-signal-peptide-bearing proteins. The mature chain of a secreted protein is
-processed the ordinary way, largely by retrotranslocation into the cytosol and
-the proteasome, so the constraint still applies to it. A peptide straddling the
-cleavage site counts as mature. An unplaceable peptide counts as mature too,
-because removing the constraint raises a score, so the conservative direction
-is to keep it on.
-
-**`--missing-term` matters here.** A term that does not apply is not a free
-pass. With `drop`, the row renormalises over its remaining terms and carries
-its raw affinity rank straight through, landing nearer both extremes than any
-blended row can, which over-represents signal-peptide rows at the top. The
-default `median` substitutes 0.5, the uninformative middle of a percentile, so
-the row keeps the same variance as every other. Every row records which was
-used in `term_source`.
-
-### TAP is not modelled
-
-Presentation needs three things that fail independently: cleavage, TAP
-transport, and binding. Two of the three are covered. TAP is not, and no
-substitute is supplied: the published matrix was not available in a form this
-package could carry, and a fabricated one would give you a column that looks
-like a TAP prediction and is not one. In NetCTLpan's own weighting TAP carries
-0.025 against 0.225 for cleavage, so this is the smallest of the three terms
-to be missing, which is a reason not to worry much and not a reason to pretend
-otherwise.
-
-Things the tool does not do, which matter when you interpret a ranking:
-
-- **It does not predict immunogenicity.** Whether a T cell responds is a
-  separate question with its own, much weaker, documented result.
-- **`p_detect` is not calibrated.** It orders peptides usefully; the number
-  itself is not a probability of anything on your data.
-- **The evidence behind it is 9mer evidence.** 8-, 10- and 11mers are accepted
-  and scored, but they are far less well supported.
-- **"Novel" means novel versus the annotation, not tumour-specific.** A
-  junction missing from GENCODE can be ordinary splicing nobody annotated.
-  Pass `--known-junctions` with junctions from GTEx or your own normals to
-  subtract them. Without that file the novel-junction table is not a list of
-  tumour-specific targets, and the manifest says so.
-- **An intergenic ORF is a hypothesis.** Nothing here shows it is translated;
-  that takes Ribo-seq. The cleavage and abundance terms are the only
-  plausibility filter applied.
-- **Use the reference transcriptome for `--sixframe-fasta`, not the genome.**
-  Six frames of the whole genome contain every novel peptide you are looking
-  for, the real ones included, so checking against it drops everything.
-
-If a gene has no abundance value the row gets an empty `expression_weight` and
-`blind_spot_score`, is kept out of the ranking, and is listed at the end. That
-is deliberate: a gene nobody measured should not outrank one that was measured.

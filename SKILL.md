@@ -173,8 +173,9 @@ strength of it.
 
 The generation step runs by default, because the bundled ProteaSMM matrices
 need no download. `--no-processing-terms` skips it. `--netcleave-repo` is
-required for the cleavage score and is not bundled, because NetCleave's licence
-is unsettled: ask the user for their own checkout rather than fetching one.
+required for the cleavage score and is not bundled, because the NetCleave paper
+states the code is open source but names no licence: ask the user for their own
+checkout rather than fetching or redistributing one.
 
 `proteasmm_const` and `proteasmm_immuno` are the two ProteaSMM matrices
 (Tenzer et al., Cell Mol Life Sci 2005;62:1025). They are unbounded regression
