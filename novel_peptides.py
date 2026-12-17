@@ -490,6 +490,19 @@ def main():
                          "every lincRNA in GENCODE is tens of millions of "
                          "peptides, and the ones you have counts for are the "
                          "only ones you can rank anyway.")
+    ap.add_argument("--sixframe-exclude-biotypes", default="",
+                    help="comma-separated transcript biotypes to leave OUT of "
+                         "the six-frame haystack, e.g. lincRNA,lncRNA. The "
+                         "transcript ids are resolved from --reference-gtf, "
+                         "and GENCODE-style headers are matched on their "
+                         "biotype field as well. Use it with --noncoding: an "
+                         "ORF peptide from an annotated lincRNA is in a frame "
+                         "of that same lincRNA transcript by construction, so "
+                         "with those transcripts in the haystack the check "
+                         "can only say yes. Leave them out and a hit means "
+                         "what it should: the peptide is in a frame of some "
+                         "OTHER reference transcript, and the non-coding row "
+                         "is then dropped like any other.")
     ap.add_argument("--drop-sixframe", action="store_true",
                     help="drop non-coding ORF peptides that occur in a "
                          "six-frame translation of the reference as well, "
@@ -755,7 +768,19 @@ def main():
             remaining = [p for p in peps if p not in hits]
             log(f"six-frame check of {a.sixframe_fasta} "
                 f"({len(remaining):,} peptides still standing) …")
-            sixframe = sixframe_hits(remaining, a.sixframe_fasta)
+            excl = [b.strip() for b in
+                    a.sixframe_exclude_biotypes.split(",") if b.strip()]
+            skip_ids = set()
+            if excl:
+                want = {b.lower() for b in excl}
+                for t, d in read_gtf_exons(a.reference_gtf).items():
+                    if (d.get("biotype") or "").lower() in want:
+                        skip_ids.add(t)
+                        skip_ids.add(t.split(".")[0])
+                log(f"  leaving {len(skip_ids) // 2 or len(skip_ids):,} "
+                    f"{'/'.join(excl)} transcripts out of the haystack")
+            sixframe = sixframe_hits(remaining, a.sixframe_fasta,
+                                     skip_ids=skip_ids, skip_biotypes=excl)
             log(f"  {len(sixframe):,} more found in a six-frame translation")
         # A six-frame hit means different things to different classes, so it
         # is not one rule.
@@ -773,6 +798,11 @@ def main():
         # answer it. So the hit is recorded in in_reference_sixframe and the
         # row is kept. Pass --drop-sixframe for the old behaviour.
         drop_sixframe_for = {"novel_junction", "novel_intergenic"}
+        if a.sixframe_exclude_biotypes.strip():
+            # The haystack no longer contains the transcripts this class came
+            # from, so a hit is now evidence rather than a tautology, and the
+            # row is dropped like any other.
+            drop_sixframe_for.add("noncoding_orf")
         for r in rows:
             r["in_reference_sixframe"] = ("yes" if r["peptide"] in sixframe
                                           else "")
@@ -851,6 +881,11 @@ def main():
             fh.write(f"dropped as present in the reference: {len(dropped):,}\n")
             fh.write(f"surviving: {len(rows):,}\n")
             fh.write(f"reference check: {a.reference_check}\n")
+            fh.write(f"biotypes left out of the six-frame haystack: "
+                     f"{a.sixframe_exclude_biotypes or '(none)'}\n")
+            fh.write(f"kept with in_reference_sixframe=yes: "
+                     f"{sum(1 for r in rows if r.get('in_reference_sixframe')):,}"
+                     f"\n")
         log(f"wrote {a.report}")
     if not a.alleles:
         log("NOTE: no --alleles given, so the hla_allele column is empty. "
@@ -914,19 +949,46 @@ def _grep(peps, haystack_file, td):
     return hits
 
 
-def sixframe_hits(peps, nt_fasta):
-    """Translate a nucleotide FASTA in all six frames and search it."""
+def sixframe_hits(peps, nt_fasta, skip_ids=(), skip_biotypes=()):
+    """Translate a nucleotide FASTA in all six frames and search it.
+
+    skip_ids      transcript ids to leave out of the haystack, matched on the
+                  first whitespace- or pipe-separated token of the header,
+                  with and without an Ensembl version suffix.
+    skip_biotypes biotypes to leave out, matched against the pipe-separated
+                  fields of a GENCODE-style header. Covers a transcript FASTA
+                  downloaded from GENCODE, where the ids alone would not tell
+                  you the biotype.
+
+    Leaving transcripts out is how the check stays meaningful for a class
+    whose own source transcripts are in the reference: a lincRNA ORF peptide
+    is in a frame of its own lincRNA transcript by construction, so with those
+    transcripts in the haystack the search can only ever say yes.
+    """
     if not peps:
         return set()
+    skip_ids = set(skip_ids)
+    skip_biotypes = {b.lower() for b in skip_biotypes if b}
+
+    def skipped(header):
+        fields = header.split("|")
+        first = fields[0].split()[0] if fields[0].split() else ""
+        if first in skip_ids or first.split(".")[0] in skip_ids:
+            return True
+        return any(f.strip().lower() in skip_biotypes for f in fields[1:])
+
     with tempfile.TemporaryDirectory() as td:
         flat = os.path.join(td, "sixframe.txt")
-        n = 0
+        n, left_out = 0, 0
         with open(flat, "w") as out, opener(nt_fasta) as fh:
-            buf = []
+            buf, header = [], ""
 
-            def emit(seq):
-                nonlocal n
+            def emit(seq, header):
+                nonlocal n, left_out
                 if not seq:
+                    return
+                if (skip_ids or skip_biotypes) and skipped(header):
+                    left_out += 1
                     return
                 n += 1
                 for s in (seq, revcomp(seq)):
@@ -934,12 +996,23 @@ def sixframe_hits(peps, nt_fasta):
                         out.write(translate(s[f:]) + "\n")
             for line in fh:
                 if line[0] == ">":
-                    emit("".join(buf).upper())
-                    buf = []
+                    emit("".join(buf).upper(), header)
+                    header, buf = line[1:].strip(), []
                 else:
                     buf.append(line.strip())
-            emit("".join(buf).upper())
+            emit("".join(buf).upper(), header)
         print(f"  translated {n:,} sequences in six frames", file=sys.stderr)
+        if left_out:
+            print(f"  left {left_out:,} transcripts out of the haystack: "
+                  f"their biotype is one the non-coding class comes from, so "
+                  f"a hit in them would say nothing", file=sys.stderr)
+        elif skip_ids or skip_biotypes:
+            print(f"  WARNING: asked to leave non-coding transcripts out of "
+                  f"the six-frame haystack, but none of the "
+                  f"{n:,} records matched. Either this FASTA has none, or "
+                  f"its headers do not carry ids the reference GTF knows. "
+                  f"The check is then still self-fulfilling for the "
+                  f"non-coding class.", file=sys.stderr)
         return _grep(peps, flat, td)
 
 

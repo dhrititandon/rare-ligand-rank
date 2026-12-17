@@ -80,8 +80,19 @@ def main():
     inter_nt = nt(inter_prot)
 
     # ---- lincRNA: an ORF with no annotated protein -----------------------
-    linc_prot = "M" + rp(40)
+    # One 9mer of this ORF is planted from frame +3 of DEMO1's transcript: a
+    # frame nothing translates in vivo, and absent from the proteome. It is
+    # the test that excluding lincRNA transcripts from the six-frame haystack
+    # does not switch the check off: that peptide must still be dropped,
+    # because its hit is in a CODING transcript.
+    f3 = np_.translate(demo1_cds[2:])
+    planted = next(f3[i:i + 9] for i in range(len(f3) - 8)
+                   if set(f3[i:i + 9]) <= set(AA20)
+                   and f3[i:i + 9] not in demo1_prot
+                   and f3[i:i + 9] not in demo2_prot)
+    linc_prot = "M" + rp(12) + planted + rp(12)
     linc_nt = nt(linc_prot)
+    print(f"  planted in the lincRNA ORF, from frame +3 of DEMO1: {planted}")
 
     # ---- lay out chrEX ---------------------------------------------------
     g = []
@@ -99,6 +110,7 @@ def main():
     g.append(filler(250))                        # 2751-3000
     g.append(demo2_genomic[150:])                # 3001-3150  DEMO2 5' exon
     g.append(filler(850))                        # 3151-4000
+    assert len(linc_nt) <= 150, "the lincRNA ORF must fit in exon 1"
     g.append((linc_nt + filler(300))[:150])      # 4001-4150  lincRNA exon 1
     g.append(filler(150))                        # 4151-4300
     g.append(filler(150))                        # 4301-4450  lincRNA exon 2

@@ -46,7 +46,7 @@ pass before a real run:
 
 ```bash
 python selftest_novel.py          # 54 checks, junction and ORF generation
-python selftest_variants.py       # 27 checks, variants, fusions, novelty check
+python selftest_variants.py       # 32 checks, variants, fusions, novelty check
 python tool/scripts/selftest.py   # 28 checks, the scoring model
 ```
 
@@ -151,6 +151,8 @@ prints the same list.
 | --- | --- |
 | `--sixframe-fasta` `SIXFRAME_FASTA` | nucleotide FASTA for the six-frame reference check. Use the reference TRANSCRIPTOME, not the genome: six frames of the whole genome contain every novel peptide you are looking for, including the real ones, so checking against it drops everything. |
 | `--build-sixframe` | build the transcript FASTA for the six-frame check from `--reference-gtf` and `--genome`, instead of supplying `--sixframe-fasta`. Written to the output directory and reused if it is already there. A few minutes on GRCh38; downloading the GENCODE transcript FASTA is faster, but this guarantees it matches the GTF you are diffing against. |
+| `--sixframe-exclude-biotypes` `BIOTYPES` | transcript biotypes to leave OUT of the six-frame haystack. Set automatically to the non-coding biotypes in play when `--noncoding` or `--lincrna` is given: an ORF peptide from an annotated lincRNA is in a frame of that same transcript by construction, so with it in the haystack the check can only say yes. Leave those transcripts out and a hit means what it should, that the peptide is in a frame of some *other* reference transcript, and the row is dropped like any other. |
+| `--sixframe-include-noncoding` | keep non-coding transcripts in the haystack anyway. Hits are then recorded in `in_reference_sixframe` rather than dropping the row, because they say nothing. |
 | `--known-junctions` `KNOWN_JUNCTIONS` | junctions seen in normal tissue, to subtract. Without this the novel-junction class is novel versus the annotation, not tumour-specific. |
 | `--junction-coords` `{intron1,bed,exon}` | coordinate convention of `--known-junctions` (default intron1: STAR, regtools and GTEx). The run prints what fraction of reference junctions your file covers; if that is low, this is wrong. |
 
@@ -182,7 +184,7 @@ passed `--fusions`. Give any of them and you get exactly those.
 | `--fusions` `FUSIONS` | a fusion caller's output: Arriba's fusions.tsv or STAR-Fusion's coding-effect table. |
 | `--fusion-format` `{auto,arriba,starfusion}` | default auto, decided from the header |
 | `--min-fusion-confidence` `{low,medium,high}` | Arriba only: drop calls below this confidence |
-| `--drop-sixframe` | for the variant and fusion classes, drop peptides that also occur in a six-frame translation of the reference instead of recording them in the `in_reference_sixframe` column. Off by default: a frameshift tail is an alternative frame of the reference by construction, so dropping those removes exactly the peptides the class exists to find. No normal cell translates that frame, because no normal cell carries the frameshift. |
+| `--drop-sixframe` | for the variant and fusion classes, whose source transcripts are coding and so cannot be left out of the haystack, drop peptides that also occur in a six-frame translation of the reference instead of recording them in the `in_reference_sixframe` column. Off by default: a frameshift tail is an alternative frame of the reference by construction, so dropping those removes exactly the peptides the class exists to find. No normal cell translates that frame, because no normal cell carries the frameshift. |
 
 ### How candidates are tiled
 

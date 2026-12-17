@@ -70,7 +70,7 @@ before any real run**:
 ```bash
 python $PACK/tool/scripts/selftest.py   # 28 checks, the scoring model
 python $PACK/selftest_novel.py          # 54 checks, the junction machinery
-python $PACK/selftest_variants.py       # 27 checks, variants and fusions
+python $PACK/selftest_variants.py       # 32 checks, variants and fusions
 ```
 
 `$PACK/examples/` holds a miniature, self-consistent dataset: a 7 kb genome,
@@ -310,10 +310,24 @@ State these when reporting results. Each one has bitten this pipeline.
    the peptide is dropped. For the non-coding, variant and fusion classes the
    peptide is in a frame of a reference transcript by construction: a lincRNA
    ORF has no annotated frame, and a frameshift tail is literally the shifted
-   frame of the reference CDS. Those rows are kept with
-   `in_reference_sixframe = yes` instead. Report that column rather than
-   implying every row was absent from all six frames. `--drop-sixframe`
-   restores the blunt rule and empties those classes.
+   frame of the reference CDS, so an unqualified search can only ever say
+   yes.
+
+   For the non-coding class the fix is to narrow the haystack rather than to
+   excuse the class: `--noncoding` and `--lincrna` automatically pass
+   `--sixframe-exclude-biotypes`, leaving transcripts of those biotypes out
+   of the six-frame translation. A hit then means the peptide is in a frame
+   of some **other**, usually coding, reference transcript, which is real
+   evidence, and the row is dropped like any other. Say which biotypes were
+   left out; `MANIFEST.txt` and `novel_report.txt` both record it.
+   `--sixframe-include-noncoding` keeps them in, and those rows are then kept
+   with `in_reference_sixframe = yes` rather than dropped.
+
+   The variant and fusion classes come from coding transcripts, which cannot
+   be left out without gutting the check, so there the hit is recorded in
+   `in_reference_sixframe` and the row kept. Report that column rather than
+   implying every surviving row was absent from all six frames.
+   `--drop-sixframe` restores the blunt rule for them.
 4. **An intergenic or non-coding ORF is a hypothesis.** Nothing here shows it
    is translated. That takes Ribo-seq. Say "predicted ORF", never "novel
    protein", and never call a lincRNA peptide a protein product.

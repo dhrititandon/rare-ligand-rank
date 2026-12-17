@@ -250,9 +250,14 @@ def main():
                  "--alleles", "HLA-A*02:01", "--out", out] + extra,
                 capture_output=True, text=True)
             if r.returncode != 0 or not os.path.exists(out):
+                r.peptides = set()
                 return set(), r
-            return ({x["origin"] for x in
-                     csv.DictReader(open(out), delimiter="\t")}, r)
+            rows_ = list(csv.DictReader(open(out), delimiter="\t"))
+            r.peptides = {x["peptide"] for x in rows_}
+            return {x["origin"] for x in rows_}, r
+
+        def peptides_of(r):
+            return getattr(r, "peptides", set())
 
         both, _ = classes([])
         check("by default the GTF gives both the junction and the "
@@ -271,6 +276,34 @@ def main():
               "hit there is recorded and not dropped",
               nc == {"noncoding_orf"},
               f"{nc}; {rnc.stderr.splitlines()[-3:] if rnc else ''}")
+        # The lincRNA ORF carries one 9mer planted from frame +3 of DEMO1's
+        # coding transcript. Excluding lincRNA transcripts from the haystack
+        # must not switch the check off for that one.
+        nc_x, rx = classes(["--no-junction", "--no-intergenic", "--noncoding",
+                            "--noncoding-biotypes", "lincRNA,lncRNA",
+                            "--noncoding-genes", os.path.join(EX, "tpm.tsv"),
+                            "--sixframe-exclude-biotypes", "lincRNA,lncRNA"])
+        check("--sixframe-exclude-biotypes leaves the lincRNA transcript out "
+              "of the haystack", "left 1 transcripts out of the haystack"
+              in (rx.stderr if rx else ""))
+        kept_x = peptides_of(rx)
+        kept_plain = peptides_of(rnc)
+        f3 = np_.translate(read_fasta(
+            os.path.join(EX, "reference_transcripts.fa"))["DEMO1-201"][2:])
+        planted = {p for p in kept_plain if len(p) == 9 and p in f3}
+        check("the example really does plant a coding-frame peptide in the "
+              "lincRNA ORF", len(planted) == 1, f"{sorted(planted)}")
+        check("with lincRNA left out of the haystack, a peptide that is in a "
+              "CODING transcript's frame is still dropped",
+              planted and not (planted & kept_x), f"{sorted(planted & kept_x)}")
+        check("and the rest of the class survives, instead of the check "
+              "emptying it", len(kept_x) == len(kept_plain) - 1,
+              f"{len(kept_x)} kept of {len(kept_plain)}")
+        check("with lincRNA left out, the surviving rows no longer carry "
+              "in_reference_sixframe",
+              "kept with in_reference_sixframe=yes" not in
+              (rx.stderr if rx else ""))
+
         check("and those rows say so in in_reference_sixframe",
               "kept with in_reference_sixframe=yes" in (rnc.stderr if rnc
                                                         else ""))

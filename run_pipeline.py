@@ -90,6 +90,14 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AA = set("ACDEFGHIKLMNPQRSTVWY")
+# Kept in step with novel_peptides.NONCODING_DEFAULT, which is the authority.
+NONCODING_BIOTYPES_DEFAULT = ("lincRNA,lncRNA,processed_transcript,antisense,"
+                              "antisense_RNA,sense_intronic,sense_overlapping,"
+                              "bidirectional_promoter_lncRNA,macro_lncRNA,"
+                              "processed_pseudogene,unprocessed_pseudogene,"
+                              "transcribed_unprocessed_pseudogene,"
+                              "transcribed_processed_pseudogene,"
+                              "retained_intron,TEC,misc_RNA")
 
 
 def opener(path):
@@ -217,6 +225,20 @@ def main():
                          "(default intron1: STAR, regtools and GTEx). The "
                          "run prints what fraction of reference junctions "
                          "your file covers; if that is low, this is wrong.")
+    ap.add_argument("--sixframe-exclude-biotypes", default="",
+                    help="transcript biotypes to leave OUT of the six-frame "
+                         "haystack. Set automatically to the non-coding "
+                         "biotypes in play when --noncoding or --lincrna is "
+                         "given, because an ORF peptide from an annotated "
+                         "lincRNA is in a frame of that same transcript by "
+                         "construction: with it in the haystack the check can "
+                         "only say yes. Give a value here to override, or "
+                         "--sixframe-include-noncoding to switch it off.")
+    ap.add_argument("--sixframe-include-noncoding", action="store_true",
+                    help="keep non-coding transcripts in the six-frame "
+                         "haystack even with --noncoding. Hits are then "
+                         "recorded in in_reference_sixframe instead of "
+                         "dropping the row, because they say nothing.")
     ap.add_argument("--known-junctions",
                     help="junctions seen in normal tissue, to subtract. "
                          "Without this the novel-junction class is novel "
@@ -500,6 +522,7 @@ def main():
         log("NOTE: --fusions was given but the class flags you chose do not "
             "include --fusion, so the fusion calls are not used.")
     do_novel = do_junction or do_intergenic or do_noncoding
+    excl_used = ""
     a.no_intergenic = not do_intergenic
 
     # ---- 0a. select which transcripts are worth tiling --------------------
@@ -617,6 +640,20 @@ def main():
             cmd.append("--no-intergenic")
         if not do_junction:
             cmd.append("--no-junction")
+        # Leave the non-coding transcripts out of the haystack, so that a
+        # six-frame hit on a non-coding ORF peptide means it is in a frame of
+        # some OTHER reference transcript, rather than of the lincRNA it came
+        # from.
+        excl = excl_used = a.sixframe_exclude_biotypes.strip()
+        if do_noncoding and not excl and not a.sixframe_include_noncoding:
+            excl = excl_used = (a.noncoding_biotypes
+                                or NONCODING_BIOTYPES_DEFAULT)
+        if excl and a.sixframe_fasta:
+            cmd += ["--sixframe-exclude-biotypes", excl]
+            log(f"  the six-frame haystack will leave out: {excl}")
+        elif excl:
+            log("  --sixframe-exclude-biotypes has nothing to act on without "
+                "a six-frame check")
         if do_noncoding:
             cmd += ["--noncoding", "--noncoding-genes",
                     a.noncoding_genes or a.tpm]
@@ -907,6 +944,8 @@ def main():
                      f"{a.reference or '(first group)'}\n")
             fh.write(f"  selection mode: {a.selection}\n")
         fh.write(f"  alleles: {a.alleles}\n  lengths: {a.lengths}\n")
+        fh.write(f"  biotypes left out of the six-frame haystack: "
+                 f"{excl_used or '(none)'}\n")
         fh.write(f"  binding term: {a.binding_term}\n")
         fh.write(f"  abundance cap: {a.expression_cap}\n")
         fh.write(f"  abundance denominator: "

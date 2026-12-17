@@ -151,7 +151,7 @@ Check both suites before you trust a real run. Neither needs network:
 
 bash
 python selftest_novel.py          # 54 checks, junction and ORF generation
-python selftest_variants.py       # 27 checks, variants, fusions, novelty check
+python selftest_variants.py       # 32 checks, variants, fusions, novelty check
 python tool/scripts/selftest.py   # 28 checks, the scoring model
 
 
@@ -290,19 +290,40 @@ different things:
       annotation does not have, so a peptide of theirs turning up in some
       frame of a reference transcript means the novelty was an artefact.
 
-  noncoding_orf, novel_variant, fusion
-      kept, with in_reference_sixframe = yes recorded on the row. A lincRNA
-      ORF peptide is in a frame of a reference transcript by construction:
-      the transcript is in the annotation and has no annotated frame, which
-      is the very question the class asks. A frameshift tail is literally
-      the shifted frame of the reference CDS. Dropping those does not filter
-      the class, it empties it, and what it removes is exactly the peptides
-      the class exists to find. No normal cell translates that frame,
-      because no normal cell carries the frameshift. --drop-sixframe
+  noncoding_orf
+      the haystack is narrowed instead. A lincRNA ORF peptide is in a frame
+      of its own lincRNA transcript by construction, so a search that
+      includes that transcript can only ever say yes, and dropping on a hit
+      empties the class rather than filtering it. So --noncoding and
+      --lincrna automatically pass --sixframe-exclude-biotypes, which leaves
+      transcripts of those biotypes out of the six-frame translation. What
+      remains in the haystack is the coding reference, and a hit there is
+      real evidence: the peptide exists in a frame of some other transcript,
+      and the row is dropped like any other.
+
+      --sixframe-include-noncoding keeps them in, in which case the hit is
+      recorded in in_reference_sixframe and the row is kept, because the hit
+      says nothing.
+
+      The exclusion is matched both on transcript ids resolved from
+      --reference-gtf and on the biotype field of a GENCODE-style FASTA
+      header, so it works whether you built the FASTA with
+      --build-sixframe or downloaded it from GENCODE. If nothing in your
+      FASTA matches, the run warns rather than quietly leaving the check
+      self-fulfilling.
+
+  novel_variant, fusion
+      kept, with in_reference_sixframe = yes recorded on the row. These come
+      from coding transcripts, which cannot be left out of the haystack
+      without gutting the check for every other class. A frameshift tail is
+      literally the shifted frame of the reference CDS, so it is found every
+      time; what makes it novel is that no normal cell carries the
+      frameshift, and the six-frame search cannot see that. --drop-sixframe
       restores the blunt rule if you want it.
 
-Report the in_reference_sixframe column rather than implying every surviving
-row was absent from all six frames.
+Report the in_reference_sixframe column, and which biotypes were left out of
+the haystack, rather than implying every surviving row was absent from all
+six frames. MANIFEST.txt and novel_report.txt both record the exclusion.
 
 
 Example inputs
