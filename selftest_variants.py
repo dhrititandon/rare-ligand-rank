@@ -308,6 +308,115 @@ def main():
               "kept with in_reference_sixframe=yes" in (rnc.stderr if rnc
                                                         else ""))
 
+    # ---- intergenic measured against genes or against exons -------------
+    with tempfile.TemporaryDirectory() as d:
+        def intergenic_transcripts(mode):
+            out = os.path.join(d, f"ig_{mode}.tsv")
+            r = subprocess.run(
+                [sys.executable, os.path.join(HERE, "novel_peptides.py"),
+                 "--gtf", os.path.join(EX, "assembled.gtf"),
+                 "--reference-gtf", os.path.join(EX, "reference.gtf"),
+                 "--genome", os.path.join(EX, "genome.fa"),
+                 "--proteome", os.path.join(EX, "proteome.fa"),
+                 "--sixframe-fasta",
+                 os.path.join(EX, "reference_transcripts.fa"),
+                 "--reference-check", "sixframe", "--lengths", "9",
+                 "--alleles", "HLA-A*02:01", "--no-junction",
+                 "--intergenic-vs", mode, "--intergenic-pad", "0",
+                 "--out", out], capture_output=True, text=True)
+            if r.returncode != 0 or not os.path.exists(out):
+                return set(), r
+            return ({x["transcript"] for x in
+                     csv.DictReader(open(out), delimiter="\t")
+                     if x["origin"] == "novel_intergenic"}, r)
+
+        g_t, _ = intergenic_transcripts("gene")
+        e_t, _ = intergenic_transcripts("exon")
+        check("--intergenic-vs gene excludes a locus inside an intron",
+              g_t == {"MSTRG.3.1"}, f"{sorted(g_t)}")
+        check("--intergenic-vs exon includes it, because it overlaps no "
+              "reference exon",
+              e_t == {"MSTRG.3.1", "MSTRG.4.1"}, f"{sorted(e_t)}")
+
+    # ---- counts to TPM ---------------------------------------------------
+    with tempfile.TemporaryDirectory() as d:
+        counts = os.path.join(d, "counts.tsv")
+        gtf = os.path.join(d, "te.gtf")
+        with open(counts, "w") as fh:
+            fh.write("transcript_id\tA\tB\n"
+                     "SHORT\t12\t0\n"      # 300 bp
+                     "LONG\t100\t50\n"     # 3000 bp
+                     "ABSENT\t7\t7\n")     # not in the GTF
+        with open(gtf, "w") as fh:
+            fh.write('chrEX\trmsk\texon\t5601\t5900\t.\t+\t.\t'
+                     'gene_id "T"; transcript_id "SHORT";\n'
+                     'chrEX\trmsk\texon\t1\t3000\t.\t+\t.\t'
+                     'gene_id "T"; transcript_id "LONG";\n')
+        out = os.path.join(d, "tpm.tsv")
+        r = subprocess.run(
+            [sys.executable, os.path.join(HERE, "counts_to_tpm.py"),
+             "--counts", counts, "--gtf", gtf, "--min-length", "10",
+             "--out", out, "--report", os.path.join(d, "rep.txt")],
+            capture_output=True, text=True)
+        got = ({x["transcript_id"]: x for x in
+                csv.DictReader(open(out), delimiter="\t")}
+               if r.returncode == 0 and os.path.exists(out) else {})
+        # rates: 12/0.3 = 40 and 100/3 = 33.33, so 54.5% and 45.5% of sample A
+        check("counts become TPM by length, not by library size",
+              got and abs(float(got["SHORT"]["A"]) - 545454.5455) < 1
+              and abs(float(got["LONG"]["A"]) - 454545.4545) < 1,
+              f"rc={r.returncode}, {list(got)}")
+        check("a short feature with fewer counts can outrank a long one with "
+              "more, which is the whole point",
+              got and float(got["SHORT"]["A"]) > float(got["LONG"]["A"]))
+        check("ids with no length in the annotation are dropped and counted",
+              "ABSENT" not in got and "no length in the annotation"
+              in r.stderr)
+        check("each sample sums to a million",
+              got and abs(sum(float(v["B"]) for v in got.values())
+                          - 1e6) < 1)
+
+    # ---- the highlight column -------------------------------------------
+    with tempfile.TemporaryDirectory() as d:
+        out = os.path.join(d, "sel.tsv")
+        r = subprocess.run(
+            [sys.executable, os.path.join(HERE, "select_abundance.py"),
+             "--matrix", os.path.join(EX, "counts_matrix.tsv"),
+             "--group", "WT=WT_1,WT_2", "--group", "Mut=Mut_1,Mut_2",
+             "--test", "Mut", "--reference", "WT", "--mode", "unique",
+             "--min-samples", "1",
+             "--highlight-on", "Mut_1", "--highlight-any", "Mut_2",
+             "--out", out, "--stats", os.path.join(d, "stats.tsv")],
+            capture_output=True, text=True)
+        sel = ({x["gene_symbol"]: x for x in
+                csv.DictReader(open(out), delimiter="\t")}
+               if r.returncode == 0 and os.path.exists(out) else {})
+        check("--highlight-on marks a transcript on in that sample",
+              sel.get("MSTRG.1", {}).get("highlight") == "1",
+              f"rc={r.returncode}, {sel.get('MSTRG.1')}")
+        check("--highlight-any is required as well, so a transcript on in "
+              "only one sample is selected but not marked",
+              sel.get("TE_INTRON", {}).get("highlight") == "",
+              f"{sel.get('TE_INTRON')}")
+        check("highlighting marks a subset and does not filter the selection",
+              "TE_INTRON" in sel and "MSTRG.1" in sel, f"{sorted(sel)}")
+        st = ({x["id"]: x for x in
+               csv.DictReader(open(os.path.join(d, "stats.tsv")),
+                              delimiter="\t")}
+              if os.path.exists(os.path.join(d, "stats.tsv")) else {})
+        check("the stats file carries each sample's own value, so you can "
+              "see why", st and "tpm_Mut_1" in st["MSTRG.1"],
+              f"{list(st.get('MSTRG.1', {}))[:8]}")
+        check("an unknown --highlight sample is refused rather than ignored",
+              subprocess.run(
+                  [sys.executable, os.path.join(HERE, "select_abundance.py"),
+                   "--matrix", os.path.join(EX, "counts_matrix.tsv"),
+                   "--group", "WT=WT_1,WT_2", "--group", "Mut=Mut_1,Mut_2",
+                   "--test", "Mut", "--reference", "WT", "--mode", "unique",
+                   "--highlight-on", "NOT_A_SAMPLE",
+                   "--out", os.path.join(d, "x.tsv")],
+                  capture_output=True, text=True).returncode != 0)
+
     print(f"\n{len(ok)} passed, {len(fail)} failed")
     if fail:
         for f in fail:

@@ -322,6 +322,33 @@ def gene_spans(tx):
     return out
 
 
+def exon_spans(tx):
+    """-> {chrom: sorted [(start, end)]} merged over all reference EXONS.
+
+    The alternative reference for the intergenic class. Against gene spans, a
+    transcript inside an intron of an annotated gene is not intergenic.
+    Against exons it is, because what it overlaps is annotated as transcribed
+    but not as part of any mature transcript. For repeat and TE annotation
+    that is the distinction that matters: an intronic TE copy and an
+    intergenic one are both outside everything the reference says is exonic.
+    """
+    by = defaultdict(list)
+    for d in tx.values():
+        for s_, e_ in d["exons"]:
+            by[d["chrom"]].append((s_, e_))
+    out = {}
+    for c, iv in by.items():
+        iv.sort()
+        merged = [list(iv[0])]
+        for s_, e_ in iv[1:]:
+            if s_ <= merged[-1][1]:
+                merged[-1][1] = max(merged[-1][1], e_)
+            else:
+                merged.append([s_, e_])
+        out[c] = [tuple(x) for x in merged]
+    return out
+
+
 def overlaps_gene(spans, chrom, start, end, pad=0):
     import bisect
     iv = spans.get(chrom)
@@ -522,6 +549,15 @@ def main():
     ap.add_argument("--min-orf-aa", type=int, default=20,
                     help="shortest de novo ORF to tile, in residues "
                          "(default 20). Only affects intergenic transcripts.")
+    ap.add_argument("--intergenic-vs", default="gene",
+                    choices=["gene", "exon"],
+                    help="what a transcript must not overlap to count as "
+                         "intergenic. gene (default): no reference gene "
+                         "span, so a locus inside an intron is excluded. "
+                         "exon: no reference exon, so intronic loci count "
+                         "too. Use exon for repeat and TE annotation, where "
+                         "'novel' means outside everything annotated as "
+                         "exonic, intronic copies included.")
     ap.add_argument("--intergenic-pad", type=int, default=1000,
                     help="a transcript must be at least this far from any "
                          "reference gene to count as intergenic (default "
@@ -590,13 +626,24 @@ def main():
 
     intergenic = []
     if not a.no_intergenic:
-        spans = gene_spans(ref)
+        if a.intergenic_vs == "exon":
+            spans = exon_spans(ref)
+            against = "reference exon"
+        else:
+            spans = gene_spans(ref)
+            against = "reference gene"
         for t, d in mine.items():
             lo, hi = d["exons"][0][0], d["exons"][-1][1]
             if not overlaps_gene(spans, d["chrom"], lo, hi, a.intergenic_pad):
                 intergenic.append(t)
-        log(f"{len(intergenic):,} transcripts overlap no reference gene "
+        log(f"{len(intergenic):,} transcripts overlap no {against} "
             f"within {a.intergenic_pad:,} bp and are treated as intergenic")
+        if a.intergenic_vs == "exon":
+            log("  measured against exons, so a locus inside an intron "
+                "counts as well as one between genes. Its peptides are still "
+                "checked against the reference proteome and the six-frame "
+                "translation, so an intronic locus that happens to encode "
+                "annotated protein sequence is still dropped.")
         # a transcript cannot be both: an intergenic locus has no reference
         # junctions to be novel against, so its junctions are not informative
         # on their own and would double-count its peptides
@@ -846,7 +893,13 @@ def main():
         w = csv.DictWriter(fh, delimiter="\t", fieldnames=fields, extrasaction="ignore")
         w.writeheader()
         for r in rows:
-            r["tpm"] = tpm.get(r["gene"], "")
+            # Transcript first, then gene. A TE or de novo table is keyed by
+            # transcript id, and several transcripts of one gene can carry
+            # different abundances; joining on the gene would give them all
+            # the same number.
+            t_ = r.get("transcript", "")
+            r["tpm"] = (tpm[t_] if t_ in tpm
+                        else tpm.get(r["gene"], ""))
             w.writerow(r)
     log(f"wrote {a.out} ({len(rows):,} rows)")
     if a.orf_fasta:

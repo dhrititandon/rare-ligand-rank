@@ -116,7 +116,9 @@ def read_tpm(path):
             sys.exit(f"{path}: could not tell the delimiter from the header")
         low = {k.strip().lower(): k for k in (rdr.fieldnames or [])}
         gcol = next((low[k] for k in ("gene_symbol", "gene", "gene_name",
-                                      "symbol", "gene_id") if k in low), None)
+                                      "symbol", "gene_id", "transcript_id",
+                                      "transcript", "target_id", "name", "id")
+                     if k in low), None)
         vcol = next((low[k] for k in ("tpm", "fpkm", "cpm", "expression",
                                       "abundance", "rpkm") if k in low), None)
         if not vcol:
@@ -203,6 +205,15 @@ def main():
                          "tile (default 100). Runtime is roughly linear in "
                          "this and the annotated class is by far the biggest, "
                          "so raise it deliberately.")
+    ap.add_argument("--max-candidates", type=int, default=0,
+                    help="stop before scoring if the candidate table is "
+                         "larger than this, rather than starting a run that "
+                         "will not finish. 0 (default) means no limit. Worth "
+                         "setting on a cluster, where the alternative is "
+                         "finding out twelve hours later: repeat annotation "
+                         "tiled in six frames can reach tens of millions of "
+                         "peptides, and MHCflurry scores a few thousand a "
+                         "second.")
     ap.add_argument("--top", type=int, default=50,
                     help="rows per top-N table (default 50)")
     ap.add_argument("--sixframe-fasta",
@@ -344,6 +355,28 @@ def main():
                     help="keep only junction peptides whose frame agrees "
                          "with the reference CDS (frame_support = "
                          "reference_cds), dropping frameshift junctions.")
+    ap.add_argument("--intergenic-vs", default="gene",
+                    choices=["gene", "exon"],
+                    help="what an assembled transcript must not overlap to "
+                         "count as intergenic. gene (default): no reference "
+                         "gene span, so a locus inside an intron is "
+                         "excluded, because an intronic transcript is "
+                         "usually an unannotated piece of its host gene. "
+                         "exon: no reference exon, so intronic loci count as "
+                         "well. Use exon for repeat and TE annotation, where "
+                         "a novel TE-derived transcript means one outside "
+                         "everything annotated as exonic, intronic copies "
+                         "included.")
+    ap.add_argument("--intergenic-pad", type=int, default=1000,
+                    help="how far an assembled transcript must be from every "
+                         "reference gene to count as intergenic (default "
+                         "1000 bp, so a transcript 800 bp downstream of a "
+                         "gene is treated as a possible unannotated end of "
+                         "it rather than as novel). Lower it for repeat or TE "
+                         "annotation, where loci sit close to genes by "
+                         "nature; 0 means 'does not overlap a gene'. "
+                         "Transcripts INSIDE a gene are excluded whatever "
+                         "this is set to.")
     ap.add_argument("--min-orf-aa", type=int, default=20,
                     help="shortest de novo ORF, in amino acids, that the "
                          "intergenic and non-coding classes will tile "
@@ -394,6 +427,18 @@ def main():
     sel.add_argument("--min-group-samples", type=int, default=0,
                      help="unique mode: how many --test samples must be on. "
                           "Default all of them.")
+    sel.add_argument("--highlight-on", action="append", default=[],
+                     metavar="SAMPLE",
+                     help="mark selected transcripts that are ON in this "
+                          "sample. Repeat for several; all must be on. The "
+                          "mark reaches every candidate row as a 'highlight' "
+                          "column, so you can pull that subset out of the "
+                          "ranked tables. It marks, it does not filter: "
+                          "selection is unchanged.")
+    sel.add_argument("--highlight-any", default="", metavar="S1,S2",
+                     help="and at least one of these must be on as well, for "
+                          "'present in my line of interest and in at least "
+                          "one other'.")
     sel.add_argument("--pseudocount", type=float, default=1.0,
                      help="added to both group means before the ratio, so a "
                           "zero denominator cannot give an infinite fold "
@@ -555,12 +600,17 @@ def main():
             scmd += ["--test", a.test]
         if a.reference:
             scmd += ["--reference", a.reference]
+        for h in a.highlight_on:
+            scmd += ["--highlight-on", h]
+        if a.highlight_any:
+            scmd += ["--highlight-any", a.highlight_any]
         subprocess.run(scmd, check=True)
         a.tpm = selected
         with open(selected) as fh:
             for r in csv.DictReader(fh, delimiter="\t"):
                 selection[r["gene_symbol"]] = (r.get("selection", ""),
-                                               r.get("log2fc", ""))
+                                               r.get("log2fc", ""),
+                                               r.get("highlight", ""))
         log(f"  the abundance table is now {selected}, so --min-tpm and the "
             f"abundance weighting apply to the selected transcripts only")
     elif not a.tpm:
@@ -626,6 +676,8 @@ def main():
                "--lengths", a.lengths, "--alleles", a.alleles,
                "--expression", a.tpm, "--patient", a.patient,
                "--min-orf-aa", str(a.min_orf_aa),
+               "--intergenic-pad", str(a.intergenic_pad),
+               "--intergenic-vs", a.intergenic_vs,
                "--flank-width", str(a.flank_width),
                "--out", nov,
                "--orf-fasta", orf_fa,
@@ -792,7 +844,7 @@ def main():
               "junction_offset_in_peptide", "orf_id",
               "in_reference_sixframe"]
     if selection:
-        fields += ["selection", "log2fc"]
+        fields += ["selection", "log2fc", "highlight"]
     total, perclass, dropped = 0, {}, {}
     with open(allc, "w", newline="") as fh:
         w = csv.DictWriter(fh, delimiter="\t", fieldnames=fields,
@@ -806,16 +858,33 @@ def main():
                     # abundance table, so without this a junction in an
                     # unselected gene would survive with no TPM and sink to
                     # the bottom unranked instead of being excluded.
-                    g = r.get("gene", "")
+                    # Transcript first, then gene: a TE or de novo table is
+                    # keyed by transcript id, and the selection table carries
+                    # whatever key the matrix had.
+                    g = (r.get("transcript", "")
+                         if r.get("transcript", "") in selection
+                         else r.get("gene", ""))
                     if g not in selection:
                         dropped[r.get("origin", "")] = dropped.get(
                             r.get("origin", ""), 0) + 1
                         continue
-                    row["selection"], row["log2fc"] = selection[g]
+                    (row["selection"], row["log2fc"],
+                     row["highlight"]) = selection[g]
                 w.writerow(row)
                 total += 1
                 perclass[r.get("origin", "")] = perclass.get(
                     r.get("origin", ""), 0) + 1
+    if a.max_candidates and total > a.max_candidates:
+        sys.exit(
+            f"{total:,} candidates, over the --max-candidates limit of "
+            f"{a.max_candidates:,}, so nothing was scored or annotated. The table is in "
+            f"{allc} and the counts per class are above.\n"
+            f"To cut it down: raise --min-tpm so fewer loci are selected, "
+            f"raise --min-orf-aa so short ORFs are not tiled, tighten the "
+            f"group selection, or restrict --lengths to one length. Then "
+            f"re-run. Raise --max-candidates if you do mean to score this "
+            f"many.")
+
     if want_proc:
         log("\n=== step 2.5: antigen generation terms ===")
         # One FASTA for every class that has its own protein: de novo ORFs,
@@ -943,6 +1012,11 @@ def main():
             fh.write(f"  selected in: {a.test or '(second group)'} against "
                      f"{a.reference or '(first group)'}\n")
             fh.write(f"  selection mode: {a.selection}\n")
+            if a.highlight_on or a.highlight_any:
+                fh.write(f"  highlighted: on in "
+                         f"{', '.join(a.highlight_on) or '(none)'}"
+                         + (f" and in at least one of {a.highlight_any}"
+                            if a.highlight_any else "") + "\n")
         fh.write(f"  alleles: {a.alleles}\n  lengths: {a.lengths}\n")
         fh.write(f"  biotypes left out of the six-frame haystack: "
                  f"{excl_used or '(none)'}\n")

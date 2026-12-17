@@ -70,7 +70,7 @@ before any real run**:
 ```bash
 python $PACK/tool/scripts/selftest.py   # 28 checks, the scoring model
 python $PACK/selftest_novel.py          # 54 checks, the junction machinery
-python $PACK/selftest_variants.py       # 32 checks, variants and fusions
+python $PACK/selftest_variants.py       # 43 checks, variants, fusions, TE inputs
 ```
 
 `$PACK/examples/` holds a miniature, self-consistent dataset: a 7 kb genome,
@@ -155,6 +155,28 @@ in `--tpm` unless overridden.
 novel classes come out empty, and only the non-coding and annotated classes
 are produced.
 
+**Counts are not TPM, and a TE table is always counts.** The header may say
+otherwise. Run `counts_to_tpm.py --counts X --gtf Y` first, which divides by
+each feature's length and renormalises per sample. TE and repeat features
+differ in length by orders of magnitude, so without it a short LTR with real
+expression ranks as though it were silent. Library sizes are not needed:
+TPM normalises within a sample, so they cancel. Read the report's count of
+ids that got no length before going on; if it is most of them, the count
+table and the GTF disagree about id style and the join is wrong.
+
+**A repeat or TE annotation needs `--intergenic-vs exon`.** The default,
+`gene`, asks whether a transcript overlaps any reference gene span, so an
+intronic TE copy is excluded as a probable unannotated piece of its host.
+For TE work "novel" usually means outside everything annotated as exonic,
+intronic copies included, which is `--intergenic-vs exon`, normally with
+`--intergenic-pad 0`. Say which was used: the two give very different
+candidate counts from the same input.
+
+**Set `--max-candidates` on a cluster run over repeat annotation.** Millions
+of TE loci tiled in six frames is tens of millions of peptides and MHCflurry
+scores a few thousand a second. The flag stops the run before scoring and
+says how to cut it down, instead of the user finding out twelve hours later.
+
 **Abundance has no ceiling here.** The scoring tool alone saturates the
 abundance term at 100 TPM, so every gene above that ranks alike. This
 pipeline defaults to `--expression-cap none`, keeping the whole range, scaled
@@ -228,6 +250,13 @@ python $PACK/run_pipeline.py \
 
 The group names are the user's; the sample names must match the matrix header
 exactly. Columns in no group are ignored.
+
+`--highlight-on SAMPLE` and `--highlight-any S1,S2` mark a subset of the
+selected transcripts, for "present in my line of interest and in at least one
+other". The mark arrives as a `highlight` column on every candidate row, so
+the subset can be pulled out of the ranked tables afterwards. It marks and
+does not filter: say so, because a highlighted row is not better evidence
+than an unhighlighted one, only a different question.
 
 `differential` means higher in the test group; `unique` means on in the test
 group and off in the reference. Ask which they want only if their

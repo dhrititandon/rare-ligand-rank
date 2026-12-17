@@ -1,6 +1,7 @@
 # rare-ligand-rank
 
-Turn an assembled transcriptome into a ranked shortlist of **novel** HLA
+Turn an assembled transcriptome, or a repeat/TE annotation, into a ranked
+shortlist of **novel** HLA
 class-I peptide candidates: sequence the reference proteome does not contain
 anywhere. The point is to decide which candidates are worth taking into the
 lab, which to order for tetramer or multimer staining, and which to chase by
@@ -46,7 +47,7 @@ pass before a real run:
 
 ```bash
 python selftest_novel.py          # 54 checks, junction and ORF generation
-python selftest_variants.py       # 32 checks, variants, fusions, novelty check
+python selftest_variants.py       # 43 checks, variants, fusions, novelty check
 python tool/scripts/selftest.py   # 28 checks, the scoring model
 ```
 
@@ -194,6 +195,8 @@ passed `--fusions`. Give any of them and you get exactly those.
 | `--min-tpm` `MIN_TPM` | ignore genes below this abundance (default 1.0). Also the threshold for a transcript to count as ON in group selection. |
 | `--top-genes` `TOP_GENES` | with `--ref-only`, how many of the most abundant genes to tile (default 100). Runtime is roughly linear in it. |
 | `--in-frame-only` | keep only junction peptides whose frame agrees with the reference CDS (frame_support = reference_cds), dropping frameshift junctions. |
+| `--intergenic-vs` `{gene,exon}` | what an assembled transcript must not overlap to count as intergenic. `gene` (default): no reference gene span, so a locus inside an intron is excluded, because an intronic transcript is usually an unannotated piece of its host gene. `exon`: no reference exon, so intronic loci count as well. Use `exon` for repeat and TE annotation, where a novel TE-derived transcript means one outside everything annotated as exonic, intronic copies included. |
+| `--intergenic-pad` `BP` | how far a transcript must be from every reference feature to count as intergenic (default 1000). Lower it for repeat annotation, where loci sit close to genes by nature; 0 means "does not overlap". |
 | `--min-orf-aa` `MIN_ORF_AA` | shortest de novo ORF, in amino acids, that the intergenic and non-coding classes will tile (default 20). |
 | `--flank-width` `FLANK_WIDTH` | residues of flanking context emitted either side of a peptide, for the cleavage models (default 8). A peptide with only one flank known is scored without flanks, because a half-known flank inflates the processing score as badly as an empty one. |
 
@@ -209,6 +212,8 @@ passed `--fusions`. Give any of them and you get exactly those.
 | `--min-log2fc` `MIN_LOG2FC` | differential mode: smallest log2(test/reference) that counts (default 1.0, a doubling). |
 | `--max-off-tpm` `MAX_OFF_TPM` | unique mode: a transcript counts as OFF in the reference only if every reference sample is at or below this (default 0.5). |
 | `--min-group-samples` `MIN_GROUP_SAMPLES` | unique mode: how many `--test` samples must be on. Default all of them. |
+| `--highlight-on` `SAMPLE` | mark selected transcripts that are ON in this sample. Repeat for several; all must be on. The mark reaches every candidate row as a `highlight` column, so you can pull that subset out of the ranked tables. It marks, it does not filter. |
+| `--highlight-any` `S1,S2` | and at least one of these must be on as well, for "present in my line of interest and in at least one other". |
 | `--pseudocount` `PSEUDOCOUNT` | added to both group means before the ratio, so a zero denominator cannot give an infinite fold change (default 1.0 TPM). Raise it to be more conservative about low-abundance transcripts. |
 
 ### Antigen generation terms
@@ -236,6 +241,7 @@ passed `--fusions`. Give any of them and you get exactly those.
 | `--expression-cap` `EXPRESSION_CAP` | TPM at which the abundance term saturates. Default 'none': keep the whole range, normalised by the highest TPM in `--tpm`, which is a property of that table and so the same in every run against it. Give a positive number to reinstate a ceiling. |
 | `--expression-denominator` `EXPRESSION_DENOMINATOR` | with `--expression-cap` none, the TPM that normalises the abundance term. Default: the highest TPM in `--tpm`, which is a property of your expression table and so identical in every run against it. Give a number to fix it across different tables too. |
 | `--top` `TOP` | rows per top-N table (default 50) |
+| `--max-candidates` `N` | stop before scoring if the candidate table is larger than this, rather than starting a run that will not finish. 0 (default) means no limit. Worth setting on a cluster: repeat annotation tiled in six frames can reach tens of millions of peptides. |
 | `--ensemble-only` | write only the logistic+CNN ensemble tables, skipping the logistic-only (_noseqnet) copies. |
 
 ## Helper scripts
@@ -246,6 +252,7 @@ passed `--fusions`. Give any of them and you get exactly those.
 | `known_junctions.py` | builds a normals junction panel from a GTEx `.gct` file or from your own STAR `SJ.out.tab` files |
 | `select_abundance.py` | the group selection step on its own, if you want the selected transcript table without running the pipeline |
 | `rank_candidates.py` | scoring and ranking only, for a candidate table you already have |
+| `counts_to_tpm.py` | converts a raw count matrix to TPM using feature lengths from a GTF. Needed for TE and repeat count tables, which are counts however the header is labelled, and whose features differ in length by orders of magnitude |
 | `variant_peptides.py` | the variant class on its own, for a VCF you want to translate without running the pipeline |
 | `fusion_peptides.py` | the fusion class on its own, for an Arriba or STAR-Fusion table |
 | `examples/make_examples.py` | rebuilds the example dataset, and documents how every example file was constructed |

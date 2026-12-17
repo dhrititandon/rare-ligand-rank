@@ -6,3 +6,4 @@ chrEX	example	exon	2001	2150	.	+	0	gene_id "DEMO1"; transcript_id "MSTRG.1.2"; g
 chrEX	example	exon	2601	2750	.	-	0	gene_id "DEMO2"; transcript_id "MSTRG.2.1"; gene_name "DEMO2";
 chrEX	example	exon	3001	3150	.	-	0	gene_id "DEMO2"; transcript_id "MSTRG.2.1"; gene_name "DEMO2";
 chrEX	example	exon	5601	5900	.	+	0	gene_id "MSTRG.1"; transcript_id "MSTRG.3.1"; gene_name "MSTRG.1";
+chrEX	example	exon	1201	1450	.	+	0	gene_id "TE_INTRON"; transcript_id "MSTRG.4.1"; gene_name "TE_INTRON";

@@ -15,6 +15,9 @@ The miniature genome, chrEX, 7 kb:
     LINC00EX  a lincRNA at 4001-4150 and 4301-4450, no protein
     MSTRG.1   a single-exon transcript at 5601-5900 overlapping no gene,
               and more than --intergenic-pad away from the nearest one
+    TE_INTRON a single-exon transcript at 1201-1450, inside DEMO1's intron:
+              it overlaps no reference exon but does sit inside the gene
+              span, so it is reached only by --intergenic-vs exon
 
 What each example input is for:
 
@@ -98,7 +101,15 @@ def main():
     g = []
     g.append(filler(1000))                       # 1-1000
     g.append(demo1_cds[:150])                    # 1001-1150  DEMO1 exon 1
-    g.append(filler(350))                        # 1151-1500
+    # An ORF inside DEMO1's intron, at 1201-1290. It overlaps no reference
+    # EXON but sits inside the gene span, so it is the test case for
+    # --intergenic-vs: excluded in gene mode, included in exon mode. This is
+    # the TE case, where an intronic copy is as novel as an intergenic one.
+    intronic_prot = "M" + rp(29)
+    intronic_nt = nt(intronic_prot)
+    g.append(filler(50))                         # 1151-1200
+    g.append(intronic_nt)                        # 1201-1290
+    g.append(filler(300 - len(intronic_nt)))     # 1291-1500
     g.append(demo1_cds[150:300])                 # 1501-1650  DEMO1 exon 2
     g.append(filler(350))                        # 1651-2000
     g.append(demo1_cds[300:])                    # 2001-2150  DEMO1 exon 3
@@ -170,6 +181,8 @@ def main():
     for s, e in d2:
         asm += gtfline("chrEX", "exon", s, e, "-", "MSTRG.2.1", "DEMO2")
     asm += gtfline("chrEX", "exon", 5601, 5900, "+", "MSTRG.3.1", "MSTRG.1")
+    # inside DEMO1's intron: reached only by --intergenic-vs exon
+    asm += gtfline("chrEX", "exon", 1201, 1450, "+", "MSTRG.4.1", "TE_INTRON")
     w("assembled.gtf", asm)
 
     # ---- proteome and transcript FASTA -----------------------------------
@@ -189,13 +202,14 @@ def main():
 
     # ---- abundance -------------------------------------------------------
     w("tpm.tsv", "gene_symbol\ttpm\nDEMO1\t84.2\nDEMO2\t31.7\n"
-                 "LINC00EX\t12.4\nMSTRG.1\t6.9\n")
+                 "LINC00EX\t12.4\nMSTRG.1\t6.9\nTE_INTRON\t4.3\n")
     w("counts_matrix.tsv",
       "gene_symbol\tWT_1\tWT_2\tMut_1\tMut_2\n"
       "DEMO1\t80.1\t88.3\t91.0\t84.2\n"       # expressed in both
       "DEMO2\t0.1\t0.0\t30.4\t33.0\n"         # unique to Mut
       "LINC00EX\t2.1\t1.8\t12.4\t14.9\n"      # differential
-      "MSTRG.1\t0.0\t0.2\t6.9\t7.4\n")        # unique to Mut
+      "MSTRG.1\t0.0\t0.2\t6.9\t7.4\n"         # unique to Mut
+      "TE_INTRON\t0.0\t0.0\t4.3\t0.0\n")      # on in one Mut sample only
 
     # ---- variants --------------------------------------------------------
     # Positions are 1-based genomic, as in a VCF. Each one is chosen so that

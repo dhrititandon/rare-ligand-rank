@@ -213,8 +213,23 @@ def main():
     ap.add_argument("--out", required=True,
                     help="single-column abundance table for --tpm: the "
                          "selected transcripts with their test-group mean")
+    ap.add_argument("--highlight-on", action="append", default=[],
+                    metavar="SAMPLE",
+                    help="mark a selected transcript when it is ON (at or "
+                         "above --min-tpm) in this sample. Repeat for "
+                         "several; ALL of them must be on. Adds a "
+                         "'highlight' column to --out, which the pipeline "
+                         "carries through to every candidate row, so you can "
+                         "sort the ranked tables by it. Selection itself is "
+                         "unchanged: this marks a subset, it does not "
+                         "restrict one.")
+    ap.add_argument("--highlight-any", default="", metavar="S1,S2",
+                    help="and at least one of these samples must be on too. "
+                         "Use it for 'present in my line of interest and in "
+                         "at least one other'.")
     ap.add_argument("--stats", help="every transcript with its group means, "
-                                    "fold change and whether it was kept")
+                                    "per-sample values, fold change and "
+                                    "whether it was kept")
     ap.add_argument("--report", help="what was selected and why")
     a = ap.parse_args()
 
@@ -245,8 +260,19 @@ def main():
             "reported. Selection is on effect size, which is the honest thing "
             "to do at this n.")
 
+    hl_on = [x.strip() for x in a.highlight_on if x.strip()]
+    hl_any = [x.strip() for x in a.highlight_any.split(",") if x.strip()]
+    for s_ in hl_on + hl_any:
+        if s_ not in samples:
+            sys.exit(f"--highlight sample {s_!r} is not a column of "
+                     f"{a.matrix}. Columns: {', '.join(samples)}")
+    if hl_on or hl_any:
+        log(f"highlighting transcripts on in {', '.join(hl_on) or '(none)'}"
+            + (f" and in at least one of {', '.join(hl_any)}" if hl_any
+               else ""))
+
     out_rows, stats = [], []
-    n_diff = n_uniq = n_both = 0
+    n_diff = n_uniq = n_both = n_hl = 0
     for key, vals in sorted(rows.items()):
         tv = [vals[s] for s in t_s]
         rv = [vals[s] for s in r_s]
@@ -265,6 +291,15 @@ def main():
         t_stat, p = welch_t(tv, rv)
         sel = ("differential+unique" if is_diff and is_uniq else
                "differential" if is_diff else "unique" if is_uniq else "")
+        hl = ""
+        if keep and (hl_on or hl_any):
+            on_all = all(vals.get(s_) is not None and vals[s_] >= a.min_tpm
+                         for s_ in hl_on)
+            on_any = (not hl_any) or any(
+                vals.get(s_) is not None and vals[s_] >= a.min_tpm
+                for s_ in hl_any)
+            if on_all and on_any:
+                hl, n_hl = "1", n_hl + 1
         if keep:
             if is_diff and is_uniq:
                 n_both += 1
@@ -272,10 +307,12 @@ def main():
                 n_diff += 1
             else:
                 n_uniq += 1
-            out_rows.append((key, tm, sel, lfc))
+            out_rows.append((key, tm, sel, lfc, hl))
         stats.append({
             "id": key, "kept": "1" if keep else "0",
-            "selection": sel,
+            "selection": sel, "highlight": hl,
+            **{f"tpm_{s_}": ("" if vals.get(s_) is None
+                             else f"{vals[s_]:.4f}") for s_ in samples},
             f"mean_{test}": f"{tm:.4f}", f"mean_{ref}": f"{rm:.4f}",
             "log2fc": f"{lfc:.4f}",
             "test_samples_on": str(on),
@@ -294,9 +331,10 @@ def main():
 
     with open(a.out, "w", newline="") as fh:
         w = csv.writer(fh, delimiter="\t")
-        w.writerow(["gene_symbol", "tpm", "selection", "log2fc"])
-        for key, tm, sel, lfc in out_rows:
-            w.writerow([key, f"{tm:.4f}", sel, f"{lfc:.4f}"])
+        w.writerow(["gene_symbol", "tpm", "selection", "log2fc",
+                    "highlight"])
+        for key, tm, sel, lfc, hl in out_rows:
+            w.writerow([key, f"{tm:.4f}", sel, f"{lfc:.4f}", hl])
     log(f"wrote {a.out} ({len(out_rows):,} of {len(rows):,} transcripts, "
         f"abundance = the {test} mean)")
 
