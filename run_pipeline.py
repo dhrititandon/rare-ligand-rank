@@ -154,9 +154,17 @@ def main():
     ap.add_argument("--alleles", required=True,
                     help="comma-separated, MHCflurry nomenclature")
     ap.add_argument("--patient", default="", help="label for every row")
-    ap.add_argument("--out-dir", default="run1")
-    ap.add_argument("--lengths", default="9")
-    ap.add_argument("--min-tpm", type=float, default=1.0)
+    ap.add_argument("--out-dir", default="run1",
+                    help="directory for every output of this run (default "
+                         "run1). Created if it does not exist.")
+    ap.add_argument("--lengths", default="9",
+                    help="peptide lengths to generate, comma-separated "
+                         "(default 9). 8, 10 and 11 are scored but far less "
+                         "well supported by the model's evidence.")
+    ap.add_argument("--min-tpm", type=float, default=1.0,
+                    help="ignore genes below this abundance (default 1.0). "
+                         "Also the threshold for a transcript to count as ON "
+                         "in group selection.")
     ap.add_argument("--top-genes", type=int, default=100,
                     help="how many of the most abundant annotated genes to "
                          "tile (default 100). Runtime is roughly linear in "
@@ -200,14 +208,36 @@ def main():
     ap.add_argument("--noncoding-genes",
                     help="gene symbols to restrict the non-coding class to "
                          "(default: the genes in --tpm)")
-    ap.add_argument("--noncoding-biotypes")
-    ap.add_argument("--no-novel", action="store_true")
-    ap.add_argument("--no-annotated", action="store_true")
-    ap.add_argument("--no-intergenic", action="store_true")
-    ap.add_argument("--in-frame-only", action="store_true")
-    ap.add_argument("--min-orf-aa", type=int, default=20)
+    ap.add_argument("--noncoding-biotypes",
+                    help="comma-separated transcript biotypes for the "
+                         "non-coding class. Default: lincRNA, antisense, "
+                         "retained_intron, processed_transcript and the "
+                         "pseudogene classes.")
+    ap.add_argument("--no-novel", action="store_true",
+                    help="skip the novel classes entirely: no GTF diff, no "
+                         "junction and no intergenic candidates.")
+    ap.add_argument("--no-annotated", action="store_true",
+                    help="skip tiling the reference proteome, so only the "
+                         "novel and non-coding classes are produced.")
+    ap.add_argument("--no-intergenic", action="store_true",
+                    help="keep the novel-junction class but drop the "
+                         "intergenic one.")
+    ap.add_argument("--in-frame-only", action="store_true",
+                    help="keep only junction peptides whose frame agrees "
+                         "with the reference CDS (frame_support = "
+                         "reference_cds), dropping frameshift junctions.")
+    ap.add_argument("--min-orf-aa", type=int, default=20,
+                    help="shortest de novo ORF, in amino acids, that the "
+                         "intergenic and non-coding classes will tile "
+                         "(default 20).")
     ap.add_argument("--binding-term", default="presentation",
-                    choices=["p_bind", "presentation", "composite"])
+                    choices=["p_bind", "presentation", "composite"],
+                    help="what stands for 'can be presented at all'. "
+                         "presentation (default): MHCflurry's presentation "
+                         "score, affinity with C-terminal cleavage already "
+                         "folded in. p_bind: binding affinity alone. "
+                         "composite: affinity and a separate cleavage score, "
+                         "blended by --weights.")
     ap.add_argument("--weights", default="0.77,0.23",
                     help="MHC and cleavage weights for "
                          "--binding-term composite")
@@ -236,12 +266,21 @@ def main():
                      help="differential: higher in --test by --min-log2fc. "
                           "unique: on in --test and off in --reference. "
                           "either: the union.")
-    sel.add_argument("--min-log2fc", type=float, default=1.0)
-    sel.add_argument("--max-off-tpm", type=float, default=0.5)
+    sel.add_argument("--min-log2fc", type=float, default=1.0,
+                     help="differential mode: smallest log2(test/reference) "
+                          "that counts (default 1.0, a doubling).")
+    sel.add_argument("--max-off-tpm", type=float, default=0.5,
+                     help="unique mode: a transcript counts as OFF in the "
+                          "reference only if every reference sample is at or "
+                          "below this (default 0.5).")
     sel.add_argument("--min-group-samples", type=int, default=0,
                      help="unique mode: how many --test samples must be on. "
                           "Default all of them.")
-    sel.add_argument("--pseudocount", type=float, default=1.0)
+    sel.add_argument("--pseudocount", type=float, default=1.0,
+                     help="added to both group means before the ratio, so a "
+                          "zero denominator cannot give an infinite fold "
+                          "change (default 1.0 TPM). Raise it to be more "
+                          "conservative about low-abundance transcripts.")
     gen = ap.add_argument_group("antigen generation terms (optional)")
     gen.add_argument("--processing-terms", action="store_true",
                      help="annotate candidates with the antigen-generation "
@@ -250,9 +289,10 @@ def main():
                           "by any of the four options below.")
     gen.add_argument("--netcleave-repo",
                      help="path to your own NetCleave checkout, for the "
-                          "cleavage score. Not bundled: its licence is "
-                          "unsettled (MIT on the BSC page, no LICENSE file in "
-                          "the repo), so you supply it.")
+                          "cleavage score. Not bundled: the paper states "
+                          "the code is open source but names no licence and "
+                          "the repository has no LICENSE file, so you supply "
+                          "it rather than having it redistributed to you.")
     gen.add_argument("--uniprot-signal",
                      default=os.path.join(HERE, "processing", "up_sig.tsv.gz"),
                      help="UniProt signal-peptide and transmembrane "
@@ -299,8 +339,15 @@ def main():
                          "expression table and so identical in every run "
                          "against it. Give a number to fix it across "
                          "different tables too.")
-    ap.add_argument("--ensemble-only", action="store_true")
-    ap.add_argument("--flank-width", type=int, default=8)
+    ap.add_argument("--ensemble-only", action="store_true",
+                    help="write only the logistic+CNN ensemble tables, "
+                         "skipping the logistic-only (_noseqnet) copies.")
+    ap.add_argument("--flank-width", type=int, default=8,
+                    help="residues of flanking context emitted either side of "
+                         "a peptide, for the cleavage models (default 8). A "
+                         "peptide with only one flank known is scored without "
+                         "flanks, because a half-known flank inflates the "
+                         "processing score as badly as an empty one.")
     a = ap.parse_args()
 
     os.makedirs(a.out_dir, exist_ok=True)
