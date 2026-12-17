@@ -1,0 +1,12 @@
+chrEX	example	exon	1001	1150	.	+	0	gene_id "DEMO1"; transcript_id "DEMO1-201"; gene_name "DEMO1"; gene_type "protein_coding";
+chrEX	example	CDS	1001	1150	.	+	0	gene_id "DEMO1"; transcript_id "DEMO1-201"; gene_name "DEMO1"; gene_type "protein_coding";
+chrEX	example	exon	1501	1650	.	+	0	gene_id "DEMO1"; transcript_id "DEMO1-201"; gene_name "DEMO1"; gene_type "protein_coding";
+chrEX	example	CDS	1501	1650	.	+	0	gene_id "DEMO1"; transcript_id "DEMO1-201"; gene_name "DEMO1"; gene_type "protein_coding";
+chrEX	example	exon	2001	2150	.	+	0	gene_id "DEMO1"; transcript_id "DEMO1-201"; gene_name "DEMO1"; gene_type "protein_coding";
+chrEX	example	CDS	2001	2150	.	+	0	gene_id "DEMO1"; transcript_id "DEMO1-201"; gene_name "DEMO1"; gene_type "protein_coding";
+chrEX	example	exon	2601	2750	.	-	0	gene_id "DEMO2"; transcript_id "DEMO2-201"; gene_name "DEMO2"; gene_type "protein_coding";
+chrEX	example	CDS	2601	2750	.	-	0	gene_id "DEMO2"; transcript_id "DEMO2-201"; gene_name "DEMO2"; gene_type "protein_coding";
+chrEX	example	exon	3001	3150	.	-	0	gene_id "DEMO2"; transcript_id "DEMO2-201"; gene_name "DEMO2"; gene_type "protein_coding";
+chrEX	example	CDS	3001	3150	.	-	0	gene_id "DEMO2"; transcript_id "DEMO2-201"; gene_name "DEMO2"; gene_type "protein_coding";
+chrEX	example	exon	4001	4150	.	+	0	gene_id "LINC00EX"; transcript_id "LINC00EX-201"; gene_name "LINC00EX"; gene_type "lincRNA"; transcript_type "lincRNA";
+chrEX	example	exon	4301	4450	.	+	0	gene_id "LINC00EX"; transcript_id "LINC00EX-201"; gene_name "LINC00EX"; gene_type "lincRNA"; transcript_type "lincRNA";

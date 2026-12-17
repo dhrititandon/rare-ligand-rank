@@ -1,11 +1,24 @@
 # rare-ligand-rank
 
-Turn an assembled transcriptome into a ranked shortlist of HLA class-I peptide
-candidates, so you can decide which ones are worth taking into the lab: which
-to order for tetramer or multimer staining, which to chase by targeted mass
-spectrometry, and which to leave out of a panel. It covers the candidates
-canonical pipelines never generate, from novel splice junctions, intergenic
-ORFs and non-coding ORFs, as well as annotated genes.
+Turn an assembled transcriptome into a ranked shortlist of **novel** HLA
+class-I peptide candidates: sequence the reference proteome does not contain
+anywhere. The point is to decide which candidates are worth taking into the
+lab, which to order for tetramer or multimer staining, and which to chase by
+targeted mass spectrometry.
+
+You supply a GTF, and a per-sample VCF if you are also quantifying mutations.
+Every candidate is cross-referenced against the reference proteome and against
+a six-frame translation of the reference transcripts before it is scored.
+
+Five classes, each a different way of being absent from the reference:
+
+| class | where it comes from |
+| --- | --- |
+| `novel_junction` | a splice junction in your GTF that the annotation does not have |
+| `novel_intergenic` | an ORF in a transcript that overlaps no reference gene |
+| `noncoding_orf` | an ORF in an annotated non-coding transcript (lincRNA, antisense, retained intron, pseudogene), which has no annotated protein, so nothing else reaches it |
+| `novel_variant` | a peptide spanning a somatic variant from `--vcf`: substitution, in-frame indel, or the whole novel tail a frameshift creates |
+| `fusion` | a peptide spanning a gene fusion from `--fusions` (Arriba or STAR-Fusion). A GTF carries one chromosome per transcript, so an interchromosomal fusion cannot be written in one; a same-strand readthrough between neighbours shows up in `novel_junction` already |
 
 Candidates are scored on HLA binding, antigen generation, transcript abundance
 and predicted mass-spec detectability, each in its own column. Every run writes
@@ -32,7 +45,8 @@ models, and runs both self-test suites. Needs outbound network once, for a
 pass before a real run:
 
 ```bash
-python selftest_novel.py          # 54 checks, candidate generation and selection
+python selftest_novel.py          # 54 checks, junction and ORF generation
+python selftest_variants.py       # 27 checks, variants, fusions, novelty check
 python tool/scripts/selftest.py   # 28 checks, the scoring model
 ```
 
@@ -42,7 +56,31 @@ python tool/scripts/selftest.py   # 28 checks, the scoring model
 source .venv/bin/activate
 ```
 
-From a GTF and abundances:
+### On the example dataset, first
+
+`examples/` holds a miniature genome, annotation, assembly, abundance table,
+VCF and fusion call that are consistent with each other by construction. The
+whole pipeline runs on them in seconds, so you can see the outputs before
+pointing it at real data:
+
+```bash
+python run_pipeline.py \
+    --gtf             examples/assembled.gtf \
+    --reference-gtf   examples/reference.gtf \
+    --genome          examples/genome.fa \
+    --proteome        examples/proteome.fa \
+    --tpm             examples/tpm.tsv \
+    --vcf             examples/variants.vcf \
+    --fusions         examples/fusions.tsv \
+    --sixframe-fasta  examples/reference_transcripts.fa \
+    --alleles         "HLA-A*02:01" \
+    --out-dir         example_run
+```
+
+See [examples/README.md](examples/README.md) for what each file is and which
+answer it is meant to produce.
+
+### On your own data
 
 ```bash
 python run_pipeline.py \
@@ -51,13 +89,16 @@ python run_pipeline.py \
     --genome          GRCh38.primary_assembly.genome.fa.gz \
     --proteome        UP000005640_9606.fasta.gz \
     --tpm             tpm.tsv \
+    --vcf             sample.vcf \
     --alleles         "HLA-A*02:01,HLA-B*07:02" \
     --patient         SAMPLE_ID \
     --build-sixframe \
     --known-junctions normals_junctions.tsv \
-    --noncoding \
     --out-dir         run_SAMPLE_ID
 ```
+
+`--vcf` and `--fusions` are optional. Without them you get the three GTF-based
+classes; with them you get four or five.
 
 With a mutant and a control instead of one abundance column, replace `--tpm`
 with a sample matrix and two groups:
@@ -78,7 +119,7 @@ From a list of candidate peptides you already have, skipping generation:
 python rank_candidates.py --input your_candidates.tsv --out-dir results
 ```
 
-Run it once per sample: alleles and abundances are per-patient.
+Run it once per sample: alleles, variants and abundances are per-patient.
 
 ### As a Claude skill
 
@@ -113,19 +154,43 @@ prints the same list.
 | `--known-junctions` `KNOWN_JUNCTIONS` | junctions seen in normal tissue, to subtract. Without this the novel-junction class is novel versus the annotation, not tumour-specific. |
 | `--junction-coords` `{intron1,bed,exon}` | coordinate convention of `--known-junctions` (default intron1: STAR, regtools and GTEx). The run prints what fraction of reference junctions your file covers; if that is low, this is wrong. |
 
-### Which candidates are generated
+### Which candidate classes are produced
+
+Give none of these and you get the default: novel junctions and intergenic
+ORFs, plus the variant class if you passed `--vcf` and the fusion class if you
+passed `--fusions`. Give any of them and you get exactly those.
+
+| flag | meaning |
+| --- | --- |
+| `--noveljunctions` | peptides spanning a splice junction that is in your GTF and not in the reference annotation. |
+| `--intergenic` | ORFs in assembled transcripts that overlap no reference gene. |
+| `--noncoding` | ORFs in annotated non-coding transcripts (lincRNA, antisense, retained intron, processed transcript, pseudogenes). They are in the annotation, so no other class reaches them, and they have no annotated protein. Restricted to the genes in your `--tpm` table unless you override it, because tiling every lincRNA in GENCODE is tens of millions of peptides. |
+| `--lincrna` | the non-coding class narrowed to lincRNA and lncRNA biotypes only. |
+| `--novelmut` | peptides spanning a somatic variant from `--vcf`: substitutions, in-frame indels, and the whole novel tail a frameshift creates. Implied by `--vcf` when no other class flag is given. |
+| `--fusion` | peptides spanning a gene fusion from `--fusions`. Implied by `--fusions` when no other class flag is given. |
+| `--ref-only` | the opposite of all of the above: tile the reference proteome for the expressed genes and produce no novel class at all. Use it for a baseline of ordinary self peptides to compare the novel ones against. |
+| `--noncoding-genes` `NONCODING_GENES` | gene symbols to restrict the non-coding class to (default: the genes in `--tpm`) |
+| `--noncoding-biotypes` `NONCODING_BIOTYPES` | comma-separated transcript biotypes for the non-coding class. Default: lincRNA, antisense, retained_intron, processed_transcript and the pseudogene classes. |
+
+### Somatic variants and fusions
+
+| flag | meaning |
+| --- | --- |
+| `--vcf` `VCF` | per-sample VCF of somatic variants. Turns on the variant class: the reference CDS is rebuilt from `--genome`, the ALT allele substituted, and every peptide touching the change emitted. The REF allele is checked against the genome, so a VCF from another build is refused rather than mistranslated. |
+| `--sample` `SAMPLE` | which sample column of a multi-sample VCF to read. Variants genotyped 0/0 or ./. there are skipped. |
+| `--keep-filtered` | translate variants whose FILTER is not PASS as well (default: PASS and '.' only) |
+| `--fusions` `FUSIONS` | a fusion caller's output: Arriba's fusions.tsv or STAR-Fusion's coding-effect table. |
+| `--fusion-format` `{auto,arriba,starfusion}` | default auto, decided from the header |
+| `--min-fusion-confidence` `{low,medium,high}` | Arriba only: drop calls below this confidence |
+| `--drop-sixframe` | for the variant and fusion classes, drop peptides that also occur in a six-frame translation of the reference instead of recording them in the `in_reference_sixframe` column. Off by default: a frameshift tail is an alternative frame of the reference by construction, so dropping those removes exactly the peptides the class exists to find. No normal cell translates that frame, because no normal cell carries the frameshift. |
+
+### How candidates are tiled
 
 | flag | meaning |
 | --- | --- |
 | `--lengths` `LENGTHS` | peptide lengths to generate, comma-separated (default 9). 8, 10 and 11 are scored but far less well supported by the model's evidence. |
 | `--min-tpm` `MIN_TPM` | ignore genes below this abundance (default 1.0). Also the threshold for a transcript to count as ON in group selection. |
-| `--top-genes` `TOP_GENES` | how many of the most abundant annotated genes to tile (default 100). Runtime is roughly linear in this and the annotated class is by far the biggest, so raise it deliberately. |
-| `--noncoding` | also tile ORFs from annotated non-coding transcripts (lincRNA, antisense, retained intron, pseudogene …). These are in the reference annotation, so no other class reaches them, and they have no annotated protein. Restricted to the genes in your `--tpm` table unless you override it, because tiling every lincRNA in GENCODE is tens of millions of peptides. |
-| `--noncoding-genes` `NONCODING_GENES` | gene symbols to restrict the non-coding class to (default: the genes in `--tpm`) |
-| `--noncoding-biotypes` `NONCODING_BIOTYPES` | comma-separated transcript biotypes for the non-coding class. Default: lincRNA, antisense, retained_intron, processed_transcript and the pseudogene classes. |
-| `--no-novel` | skip the novel classes entirely: no GTF diff, no junction and no intergenic candidates. |
-| `--no-annotated` | skip tiling the reference proteome, so only the novel and non-coding classes are produced. |
-| `--no-intergenic` | keep the novel-junction class but drop the intergenic one. |
+| `--top-genes` `TOP_GENES` | with `--ref-only`, how many of the most abundant genes to tile (default 100). Runtime is roughly linear in it. |
 | `--in-frame-only` | keep only junction peptides whose frame agrees with the reference CDS (frame_support = reference_cds), dropping frameshift junctions. |
 | `--min-orf-aa` `MIN_ORF_AA` | shortest de novo ORF, in amino acids, that the intergenic and non-coding classes will tile (default 20). |
 | `--flank-width` `FLANK_WIDTH` | residues of flanking context emitted either side of a peptide, for the cleavage models (default 8). A peptide with only one flank known is scored without flanks, because a half-known flank inflates the processing score as badly as an empty one. |
@@ -179,6 +244,9 @@ prints the same list.
 | `known_junctions.py` | builds a normals junction panel from a GTEx `.gct` file or from your own STAR `SJ.out.tab` files |
 | `select_abundance.py` | the group selection step on its own, if you want the selected transcript table without running the pipeline |
 | `rank_candidates.py` | scoring and ranking only, for a candidate table you already have |
+| `variant_peptides.py` | the variant class on its own, for a VCF you want to translate without running the pipeline |
+| `fusion_peptides.py` | the fusion class on its own, for an Arriba or STAR-Fusion table |
+| `examples/make_examples.py` | rebuilds the example dataset, and documents how every example file was constructed |
 | `run_slurm.sh` | a worked SLURM submission script |
 
 Each takes `--help`.

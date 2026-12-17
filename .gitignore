@@ -23,3 +23,7 @@ results/
 # but the small bundled fixtures are
 !processing/signalp_free/test.fasta
 !processing/signalp_free/orfs.faa
+
+# and so is the example dataset: a 7 kb genome, its annotation and assembly
+!examples/*.fa
+!examples/*.gtf

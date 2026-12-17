@@ -1,14 +1,36 @@
 ---
 name: novel-ligand-candidates
-description: From an assembled GTF plus transcript abundance, generate and rank HLA class-I peptide candidates from novel splice junctions, novel intergenic ORFs and annotated genes. Use for neojunction and non-canonical ligand discovery when the input is RNA-seq rather than a peptide list.
+description: From an assembled GTF, and optionally a per-sample VCF or fusion calls, generate and rank novel HLA class-I peptide candidates: novel splice junctions, intergenic ORFs, non-coding ORFs, somatic variants and gene fusions. Use for neojunction, neoantigen and non-canonical ligand discovery when the input is RNA-seq rather than a peptide list.
 ---
 
 # Novel ligand candidates from an assembled transcriptome
 
-Turn an assembled GTF and a TPM table into ranked peptide candidates in four
-classes: novel splice junctions, novel intergenic ORFs, annotated non-coding
-ORFs, and annotated protein-coding genes. Scoring is done by the bundled
-`rare-ligand-presence` tool.
+Turn an assembled GTF, a TPM table and optionally a per-sample VCF into ranked
+novel peptide candidates: sequence the reference proteome does not contain
+anywhere. Scoring is done by the bundled `rare-ligand-presence` tool.
+
+Five classes, each a different way of being absent from the reference:
+
+| class | source | how it is asked for |
+| --- | --- | --- |
+| `novel_junction` | a splice junction in the user's GTF that the annotation lacks | default, or `--noveljunctions` |
+| `novel_intergenic` | an ORF in a transcript overlapping no reference gene | default, or `--intergenic` |
+| `noncoding_orf` | an ORF in an annotated non-coding transcript | `--noncoding`, or `--lincrna` for lincRNA only |
+| `novel_variant` | a peptide spanning a somatic variant: substitution, in-frame indel, or a frameshift's whole novel tail | `--vcf`, or `--novelmut` |
+| `fusion` | a peptide spanning a gene fusion, from Arriba or STAR-Fusion | `--fusions`, or `--fusion` |
+
+Pass no class flag and the default is junctions and intergenic ORFs, plus the
+variant class if `--vcf` was given and the fusion class if `--fusions` was.
+Pass any class flag and only those classes run. `--ref-only` is the opposite:
+ordinary peptides tiled from the reference proteome, no novel class at all,
+as a baseline.
+
+**A fusion cannot be read off a GTF.** A GTF line carries one chromosome, so
+an interchromosomal fusion cannot be written in one. A same-strand readthrough
+between neighbouring genes can be, and the junction class already catches it.
+For anything else the user needs a caller's output. If they ask for fusions
+and have no caller output, say that and point at Arriba or STAR-Fusion rather
+than pretending the GTF covers it.
 
 The question this answers is which candidates are worth taking into the lab
 from transcriptomic data alone: which to order for tetramer or multimer
@@ -48,7 +70,15 @@ before any real run**:
 ```bash
 python $PACK/tool/scripts/selftest.py   # 28 checks, the scoring model
 python $PACK/selftest_novel.py          # 54 checks, the junction machinery
+python $PACK/selftest_variants.py       # 27 checks, variants and fusions
 ```
+
+`$PACK/examples/` holds a miniature, self-consistent dataset: a 7 kb genome,
+an annotation, an assembly, a TPM table, a VCF with one variant of each
+interesting kind, and an Arriba-style fusion call. Run the pipeline on it
+first, before the user's data, so a failure is attributable. See
+`$PACK/examples/README.md` for what each file should produce.
+
 
 ## The run
 
@@ -59,6 +89,7 @@ python $PACK/run_pipeline.py \
     --genome        GRCh38.primary_assembly.genome.fa.gz \
     --proteome      uniprot_human.fasta.gz \
     --tpm           tpm.tsv \
+    --vcf           sample.vcf \
     --alleles       "HLA-A*02:01,HLA-B*07:02" \
     --patient        SAMPLE_ID \
     --build-sixframe \
@@ -66,8 +97,50 @@ python $PACK/run_pipeline.py \
     --out-dir       run_SAMPLE_ID
 ```
 
-Run it once per sample: alleles and abundances are per-patient, and pooling
-them scores every peptide against every allele in the file.
+Run it once per sample: alleles, variants and abundances are per-patient, and
+pooling them scores every peptide against every allele in the file. A VCF with
+several sample columns needs `--sample NAME`; the run refuses to guess.
+
+## The variant class
+
+`--vcf` turns it on. The reference CDS is rebuilt from the genome, the ALT
+allele substituted, and every peptide touching the change emitted. Things to
+say when using it:
+
+- **The REF allele is checked against the genome.** A VCF from a different
+  build is refused for that variant and counted, not mistranslated. If most
+  variants are refused, the VCF and `--genome` disagree; chromosome naming
+  (`chr1` versus `1`) is the usual cause and the run says so.
+- **A frameshift's novel tail is the whole point.** Everything from the
+  variant to the new stop is novel protein, so the class emits every window
+  of it, not one peptide. Expect many more rows from a frameshift than from a
+  substitution.
+- **Synonymous variants disappear by themselves.** Their peptides are in the
+  reference proteome, so the novelty check drops them. No special case, and
+  nothing to configure.
+- **Only PASS variants are used** unless `--keep-filtered` is given.
+- **A germline variant left in the VCF becomes a "novel" peptide that every
+  cell in the body presents.** The tool cannot tell. Ask whether the VCF is
+  somatic-filtered before reporting variant candidates, and put it in the
+  write-up.
+- Only variants inside an annotated CDS are translated. Ones in UTRs,
+  introns and non-coding transcripts are skipped and counted; the report says
+  how many.
+
+## The fusion class
+
+`--fusions` takes Arriba's `fusions.tsv` or STAR-Fusion's coding-effect
+table, detected from the header. The fused protein is the caller's own
+translation: a wrong breakpoint or isoform there is a wrong peptide here, and
+that belongs in the write-up. Arriba fills `peptide_sequence` only for fusions
+it can translate, and STAR-Fusion needs the coding-effect table rather than
+the abridged one; the run says how many calls it had to skip and why.
+`--min-fusion-confidence` filters Arriba's confidence column.
+
+**The annotated proteome is not produced unless you ask.** The default is
+novel classes only. `--ref-only` tiles the reference proteome for the
+expressed genes and produces no novel class, for a baseline to compare
+against.
 
 **Non-coding genes need `--noncoding`.** An annotated lincRNA, antisense
 transcript, retained intron or pseudogene is in the reference, so it is
@@ -121,8 +194,9 @@ Every run writes both. Neither is a probability.
 | `top50_blindspot*.tsv` | `term x (1 - p_detect) x expression_weight` | likely presented, **and likely missed by mass spectrometry** |
 | `top50_presence*.tsv` | `term x expression_weight` | likely presented, **detectability ignored** |
 
-Plus one of each per class: `_novel_junction`, `_novel_intergenic`,
-`_annotated`, `_noncoding_orf`. Report which ranking a candidate came from. They differ only by
+Plus one of each per class present in the run: `_novel_junction`,
+`_novel_intergenic`, `_noncoding_orf`, `_novel_variant`, `_fusion`, and
+`_annotated` under `--ref-only`. Report which ranking a candidate came from. They differ only by
 the `(1 - p_detect)` factor, so a peptide high in one and low in the other is
 positioned by predicted detectability rather than by biology, and
 `run_report.txt` counts those.
@@ -231,6 +305,15 @@ State these when reporting results. Each one has bitten this pipeline.
 3. **Never pass the genome as `--sixframe-fasta`.** Six frames of the genome
    contain every novel peptide there could be, so the check drops everything.
    Use the transcriptome, or `--build-sixframe`.
+   **A six-frame hit means different things to different classes.** For the
+   junction and intergenic classes it means the novelty was an artefact, so
+   the peptide is dropped. For the non-coding, variant and fusion classes the
+   peptide is in a frame of a reference transcript by construction: a lincRNA
+   ORF has no annotated frame, and a frameshift tail is literally the shifted
+   frame of the reference CDS. Those rows are kept with
+   `in_reference_sixframe = yes` instead. Report that column rather than
+   implying every row was absent from all six frames. `--drop-sixframe`
+   restores the blunt rule and empties those classes.
 4. **An intergenic or non-coding ORF is a hypothesis.** Nothing here shows it
    is translated. That takes Ribo-seq. Say "predicted ORF", never "novel
    protein", and never call a lincRNA peptide a protein product.
@@ -261,6 +344,10 @@ State these when reporting results. Each one has bitten this pipeline.
   apply to that specific run. Read it before the tables.
 - `novel_report.txt` — junctions found, reading frames, what the reference
   check dropped.
+- `variant_report.txt` — variants read, how many fell in a CDS, how many were
+  refused for a REF mismatch, and the split between substitution, in-frame
+  indel and frameshift.
+- `fusion_report.txt` — calls read, calls skipped and why.
 - `run_report.txt` — columns used, dropped rows with reasons, and how much the
   two rankings and the two model arms disagree.
 - `frame_support` column — `reference_cds` (agrees with the annotated frame),
@@ -269,7 +356,10 @@ State these when reporting results. Each one has bitten this pipeline.
 
 ## Runtime
 
-Dominated by tiling the annotated proteome, which is `--top-genes` (default
-100) times a few hundred 9mers each. The novel classes are small by
-comparison. Raise `--top-genes` deliberately, and on a cluster submit it
-rather than running it on a login node.
+The novel classes are small: a few thousand peptides for a typical assembly,
+plus the variant class, which scales with the number of coding variants and
+with how many of them are frameshifts. `--ref-only` is the expensive mode,
+`--top-genes` (default 100) times a few hundred 9mers each; raise it
+deliberately. The non-coding class is the other way to make a run enormous,
+which is why it is restricted to the genes in `--tpm`. On a cluster, submit
+rather than running on a login node.

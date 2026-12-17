@@ -490,6 +490,19 @@ def main():
                          "every lincRNA in GENCODE is tens of millions of "
                          "peptides, and the ones you have counts for are the "
                          "only ones you can rank anyway.")
+    ap.add_argument("--drop-sixframe", action="store_true",
+                    help="drop non-coding ORF peptides that occur in a "
+                         "six-frame translation of the reference as well, "
+                         "instead of recording them in the "
+                         "in_reference_sixframe column. Off by default: an "
+                         "ORF in an annotated non-coding transcript is in a "
+                         "frame of a reference transcript by construction, "
+                         "so this empties the class rather than filtering "
+                         "it. The junction and intergenic classes are "
+                         "dropped on a six-frame hit either way.")
+    ap.add_argument("--no-junction", action="store_true",
+                    help="drop the novel-junction class, keeping whichever "
+                         "of the ORF classes were asked for.")
     ap.add_argument("--no-intergenic", action="store_true",
                     help="skip the novel-intergenic path and report junctions "
                          "only")
@@ -617,6 +630,8 @@ def main():
                 "millions of peptides. Pass --noncoding-genes with the genes "
                 "you actually have counts for.")
 
+    if a.no_junction:
+        novel = {}
     if not novel and not intergenic and not noncoding:
         sys.exit("no novel junctions, intergenic transcripts or non-coding "
                  "transcripts — nothing to do")
@@ -631,7 +646,7 @@ def main():
         log(f"  WARNING: not in the genome FASTA: {sorted(missing)[:5]}")
 
     rows = []
-    for t, js in sorted(novel.items()):
+    for t, js in sorted(() if a.no_junction else novel.items()):
         d = mine[t]
         chrom = d["chrom"]
         if chrom not in g:
@@ -733,19 +748,52 @@ def main():
         log(f"reference check against the proteome ({len(peps):,} peptides) …")
         hits |= grep_hits(peps, a.proteome, protein=True)
         log(f"  {len(hits):,} found in the reference proteome")
+        sixframe = set()
         if a.reference_check == "sixframe":
             if not a.sixframe_fasta:
                 sys.exit("--reference-check sixframe needs --sixframe-fasta")
             remaining = [p for p in peps if p not in hits]
             log(f"six-frame check of {a.sixframe_fasta} "
                 f"({len(remaining):,} peptides still standing) …")
-            more = sixframe_hits(remaining, a.sixframe_fasta)
-            log(f"  {len(more):,} more found in a six-frame translation")
-            hits |= more
+            sixframe = sixframe_hits(remaining, a.sixframe_fasta)
+            log(f"  {len(sixframe):,} more found in a six-frame translation")
+        # A six-frame hit means different things to different classes, so it
+        # is not one rule.
+        #
+        # novel_junction and novel_intergenic come from sequence the
+        # annotation does not have. A peptide of theirs turning up in some
+        # frame of a reference transcript means the novelty was an artefact,
+        # so it is dropped.
+        #
+        # noncoding_orf comes from a transcript that IS in the reference, so
+        # its peptides are in a frame of a reference transcript by
+        # construction, every one of them. Dropping those empties the class
+        # instead of filtering it. The frame is unannotated, which is the
+        # whole question the class asks, and the six-frame search cannot
+        # answer it. So the hit is recorded in in_reference_sixframe and the
+        # row is kept. Pass --drop-sixframe for the old behaviour.
+        drop_sixframe_for = {"novel_junction", "novel_intergenic"}
         for r in rows:
+            r["in_reference_sixframe"] = ("yes" if r["peptide"] in sixframe
+                                          else "")
+        def is_dropped(r):
             if r["peptide"] in hits:
-                dropped[r["peptide"]] = "in reference"
-        rows = [r for r in rows if r["peptide"] not in hits]
+                return "in the reference proteome"
+            if r["peptide"] in sixframe and (
+                    a.drop_sixframe or r["origin"] in drop_sixframe_for):
+                return "in a six-frame translation of the reference"
+            return ""
+        for r in rows:
+            why = is_dropped(r)
+            if why:
+                dropped[r["peptide"]] = why
+        kept = [r for r in rows if not is_dropped(r)]
+        n_recorded = sum(1 for r in kept if r["in_reference_sixframe"])
+        if n_recorded:
+            log(f"  {n_recorded:,} kept with in_reference_sixframe=yes: "
+                f"their class lives in reference transcripts by construction, "
+                f"so a six-frame hit is not evidence against them")
+        rows = kept
     log(f"{len(rows):,} peptides survive as genuinely novel")
 
     tpm = {}
@@ -762,7 +810,8 @@ def main():
     fields = ["patient", "peptide", "hla_allele", "gene", "tpm", "origin",
               "transcript", "chrom", "junction", "strand", "frame",
               "frame_support", "biotype", "n_flank", "c_flank",
-              "junction_offset_in_peptide", "orf_id"]
+              "junction_offset_in_peptide", "orf_id",
+              "in_reference_sixframe"]
     with open(a.out, "w", newline="") as fh:
         w = csv.DictWriter(fh, delimiter="\t", fieldnames=fields, extrasaction="ignore")
         w.writeheader()
@@ -828,15 +877,34 @@ def grep_hits(peps, fasta, protein=True):
 
 
 def _grep(peps, haystack_file, td):
+    """Which of `peps` occur anywhere in the haystack. -> set
+
+    `grep -o` reports NON-overlapping matches: having matched one needle it
+    resumes scanning after it, so a second needle overlapping the first is
+    never reported. Candidate peptides are tiled k-mers and therefore overlap
+    heavily, so a single pass silently under-reports the hits, and a peptide
+    that is in the reference survives as "novel". Passing again with the
+    needles already found removed lets the ones they were hiding match, and
+    repeating to a fixpoint is exact: if a pass over the remaining needles
+    finds nothing, none of them occurs, because grep would have reported at
+    least one match if any did.
+    """
     if not peps:
         return set()
     pat = os.path.join(td, "pat.txt")
-    with open(pat, "w") as fh:
-        fh.write("\n".join(peps) + "\n")
     if shutil.which("grep"):
-        r = subprocess.run(["grep", "-o", "-F", "-f", pat, haystack_file],
-                           capture_output=True, text=True)
-        return {l for l in r.stdout.split("\n") if l}
+        hits, remaining = set(), list(peps)
+        while remaining:
+            with open(pat, "w") as fh:
+                fh.write("\n".join(remaining) + "\n")
+            r = subprocess.run(["grep", "-o", "-F", "-f", pat, haystack_file],
+                               capture_output=True, text=True)
+            found = {l for l in r.stdout.split("\n") if l} & set(remaining)
+            if not found:
+                break
+            hits |= found
+            remaining = [p for p in remaining if p not in found]
+        return hits
     hits = set()
     with open(haystack_file) as fh:
         for line in fh:

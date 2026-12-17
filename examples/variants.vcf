@@ -1,0 +1,14 @@
+##fileformat=VCFv4.2
+##source=example, built by examples/make_examples.py
+##reference=examples/genome.fa
+##FILTER=<ID=weak_evidence,Description="too few reads">
+##INFO=<ID=NOTE,Number=1,Type=String,Description="what this example variant is for">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=AF,Number=A,Type=Float,Description="Allele fraction">
+##contig=<ID=chrEX,length=7000>
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	TUMOR_1
+chrEX	1501	.	C	A	60	PASS	NOTE=missense_in_DEMO1	GT:AF	0/1:0.42
+chrEX	1036	.	C	T	60	PASS	NOTE=synonymous:_the_peptide_is_in_the_reference,_so_the_novelty_check_drops_it	GT:AF	0/1:0.38
+chrEX	3114	.	CT	C	60	PASS	NOTE=one-base_deletion_in_DEMO2_on_the_minus_strand:_frameshift	GT:AF	0/1:0.27
+chrEX	1300	.	A	C	60	PASS	NOTE=intronic:_no_CDS_contains_it,_so_it_is_skipped_and_counted	GT:AF	0/1:0.31
+chrEX	2050	.	T	A	60	weak_evidence	NOTE=not_PASS,_so_it_is_skipped_unless_you_give_--keep-filtered	GT:AF	0/1:0.05

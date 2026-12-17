@@ -7,9 +7,12 @@ reference. Everything else is here.
 
 rare-ligand-rank
 
-Turn an assembled transcriptome into a ranked shortlist of HLA class-I peptide
-candidates, including the ones canonical pipelines never look at: novel splice
-junctions, intergenic ORFs and non-coding ORFs.
+Turn an assembled transcriptome into a ranked shortlist of NOVEL HLA class-I
+peptide candidates: sequence the reference proteome does not contain anywhere.
+Novel splice junctions, intergenic ORFs, non-coding ORFs, peptides spanning a
+somatic variant from a per-sample VCF, and peptides spanning a gene fusion
+from a caller's output. Ordinary annotated peptides are produced only if you
+ask for them with --ref-only, as a baseline to compare against.
 
 What it is for
 
@@ -147,7 +150,8 @@ Selecting transcripts by group.
 Check both suites before you trust a real run. Neither needs network:
 
 bash
-python selftest_novel.py          # 54 checks, candidate generation and selection
+python selftest_novel.py          # 54 checks, junction and ORF generation
+python selftest_variants.py       # 27 checks, variants, fusions, novelty check
 python tool/scripts/selftest.py   # 28 checks, the scoring model
 
 
@@ -221,10 +225,10 @@ p_detect is not calibrated, and the evidence is 9mer evidence.
 
 Candidate classes
 
-  annotated
-      what it is: ordinary protein-coding genes
-      how it is found: the proteome is tiled for genes above --min-tpm,
-      most abundant first
+Pass no class flag and you get novel_junction and novel_intergenic, plus
+novel_variant if you gave --vcf and fusion if you gave --fusions. Pass any of
+--noveljunctions, --intergenic, --noncoding, --lincrna, --novelmut or --fusion
+and you get exactly those. --ref-only gives the annotated class alone.
 
   novel_junction
       what it is: a splice junction in your GTF that no reference
@@ -242,8 +246,80 @@ Candidate classes
       how it is found: --noncoding, selected by GTF biotype; ORFs called
       de novo
 
+  novel_variant
+      what it is: a peptide spanning a somatic variant: a substitution, an
+      in-frame indel, or the whole novel tail a frameshift creates
+      how it is found: --vcf. The reference CDS is rebuilt from the genome,
+      the REF allele checked against it, the ALT allele substituted, the
+      result translated to the first stop, and every window touching the
+      change emitted. A VCF from a different genome build is refused per
+      variant and counted, never mistranslated. Only variants inside an
+      annotated CDS are translated; the rest are skipped and counted.
+      Synonymous variants need no special case: their peptides are in the
+      reference proteome, so the novelty check removes them.
 
-That last class exists because annotated non-coding genes fall through every
+  fusion
+      what it is: a peptide spanning a gene fusion
+      how it is found: --fusions, reading Arriba's fusions.tsv or
+      STAR-Fusion's coding-effect table. The fused protein is the caller's
+      own translation; this tool tiles the windows that straddle the join,
+      or, for a frameshifting fusion, every window from the join to the new
+      stop. A GTF line carries one chromosome, so an interchromosomal fusion
+      cannot be written in a GTF at all, which is why this is a separate
+      input. A same-strand readthrough between neighbouring genes CAN be in
+      a GTF, and the junction class already catches it.
+
+  annotated
+      what it is: ordinary protein-coding genes
+      how it is found: --ref-only. The proteome is tiled for genes above
+      --min-tpm, most abundant first. Not produced by default: this tool is
+      for novel peptides, and the annotated class is here as a baseline.
+
+
+What a six-frame hit means, per class
+
+Every class is checked against the reference proteome first, and a hit there
+drops the peptide in every class: if the peptide is in a real annotated
+protein, it is not novel, whatever route produced it.
+
+The six-frame check is not one rule, because the same observation means
+different things:
+
+  novel_junction, novel_intergenic
+      dropped on a six-frame hit. These classes come from sequence the
+      annotation does not have, so a peptide of theirs turning up in some
+      frame of a reference transcript means the novelty was an artefact.
+
+  noncoding_orf, novel_variant, fusion
+      kept, with in_reference_sixframe = yes recorded on the row. A lincRNA
+      ORF peptide is in a frame of a reference transcript by construction:
+      the transcript is in the annotation and has no annotated frame, which
+      is the very question the class asks. A frameshift tail is literally
+      the shifted frame of the reference CDS. Dropping those does not filter
+      the class, it empties it, and what it removes is exactly the peptides
+      the class exists to find. No normal cell translates that frame,
+      because no normal cell carries the frameshift. --drop-sixframe
+      restores the blunt rule if you want it.
+
+Report the in_reference_sixframe column rather than implying every surviving
+row was absent from all six frames.
+
+
+Example inputs
+
+examples/ holds a miniature dataset built by examples/make_examples.py: one
+7 kb chromosome, a reference annotation with a plus-strand gene, a
+minus-strand gene and a lincRNA, an assembly carrying a novel junction and an
+intergenic transcript, an abundance table, a sample matrix with two groups, a
+VCF with a missense variant, a synonymous variant, a minus-strand frameshift
+deletion, an intronic variant and a non-PASS variant, and an Arriba-style
+fusion call. Everything agrees base for base by construction, so the answers
+are known. Run the pipeline on it before your own data, so that a failure is
+attributable. examples/README.md lists what each file should produce, and
+selftest_variants.py checks those answers.
+
+
+That non-coding class exists because annotated non-coding genes fall through every
 other one. They are in the reference annotation, so they are neither a novel
 junction nor intergenic. They have no protein in the proteome, so the
 annotated class never tiles them. A peptide from a lincRNA ORF is

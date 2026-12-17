@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One entry point: an assembled GTF plus TPMs in, ranked candidate tables out.
+"""One entry point: an assembled GTF plus TPMs in, ranked novel candidates out.
 
     python run_pipeline.py \
         --gtf           stringtie.gtf \
@@ -7,32 +7,54 @@
         --genome        GRCh38.primary_assembly.genome.fa.gz \
         --proteome      UP000005640_9606.fasta.gz \
         --tpm           tpm.tsv \
+        --vcf           sample1.vcf            # optional \
         --alleles       "HLA-A*02:01,HLA-B*07:02" \
+        --build-sixframe \
         --out-dir       run1
 
-It chains the three pieces of this package so you do not have to:
+The job is novel HLA ligand candidates: peptides the reference proteome does
+not contain anywhere. Five classes, each a different way of being absent from
+the reference:
 
-  1. novel_peptides.py  diffs your GTF against the reference annotation and
-     emits peptides from novel splice junctions and from transcripts that
-     overlap no reference gene, with their flanking context, after dropping
-     anything found in the reference proteome or its six-frame translation.
-     With --noncoding it also tiles ORFs from annotated non-coding
-     transcripts, which are in the annotation and so belong to neither novel
-     class, but have no annotated protein and so are reached by nothing else.
-  2. this script tiles the reference proteome for the genes your TPM table
-     says are expressed, giving the annotated candidates, also with flanks.
-  3. rank_candidates.py scores all of them together and writes, for each of
-     the two ranking modes, a full ranking plus top-N tables overall and one
-     per candidate class.
+    novel_junction    a splice junction in your GTF that the annotation does
+                      not have, with the peptide spanning the join
+    novel_intergenic  an ORF in a transcript that overlaps no reference gene
+    noncoding_orf     an ORF in an annotated non-coding transcript (lincRNA,
+                      antisense, retained intron, pseudogene), which has no
+                      annotated protein so nothing else reaches it
+    novel_variant     a peptide spanning a somatic variant from --vcf:
+                      substitution, in-frame indel, or the whole novel tail a
+                      frameshift creates
+    fusion            a peptide spanning a gene fusion from --fusions
+                      (Arriba or STAR-Fusion). A GTF carries one chromosome
+                      per transcript, so an interchromosomal fusion cannot be
+                      written in one; a same-strand readthrough between
+                      neighbours shows up in novel_junction already.
+
+Every class is cross-referenced against the reference before it is scored:
+first the reference proteome, then, with --sixframe-fasta or
+--build-sixframe, a six-frame translation of the reference transcripts.
+Anything found there is dropped, so a peptide that survives is not merely
+unannotated, it is absent from every frame of the reference transcriptome.
+That check is also what removes synonymous variants and reference-identical
+windows from the variant class without any special case.
+
+Pass none of the class flags and you get novel junctions and intergenic ORFs,
+plus the variant class if you gave --vcf and the fusion class if you gave
+--fusions. Pass any of --noveljunctions, --intergenic, --noncoding,
+--lincrna, --novelmut or --fusion and you get exactly those. --ref-only is
+the opposite: ordinary peptides tiled from the reference proteome for the
+expressed genes, and no novel class at all, as a baseline to compare against.
 
 Everything lands in --out-dir. The tables you probably want are
 
     top50_blindspot.tsv                     overall, MS-blind-spot ranking
     top50_blindspot_novel_junction.tsv
     top50_blindspot_novel_intergenic.tsv
-    top50_blindspot_annotated.tsv
-    top50_presence_*.tsv                    the same four, no MS penalty
+    top50_blindspot_novel_variant.tsv       … one per class present
+    top50_presence_*.tsv                    the same, no MS penalty
     run_report.txt                          what was dropped and why
+    MANIFEST.txt                            inputs, counts, caveats
 
 The two ranking modes answer different questions, and neither is a
 probability:
@@ -49,9 +71,12 @@ MHCflurry's presentation score, which combines binding affinity with
 C-terminal cleavage, so a perfect binder the proteasome will not liberate is
 scored down. TAP transport is not modelled: it is the third independent step,
 but no redistributable copy of the published matrix was available, and a
-fabricated one would be worse than none. That matters most for the novel classes: a junction peptide or a
-de novo ORF peptide has had no evolutionary selection for being processable.
+fabricated one would be worse than none. That matters most here, because a
+junction peptide, a de novo ORF peptide or a frameshift tail has had no
+evolutionary selection for being processable.
 See --binding-term in rank_candidates.py for the alternatives.
+
+Nothing here predicts immunogenicity.
 """
 from __future__ import annotations
 
@@ -196,15 +221,49 @@ def main():
                     help="junctions seen in normal tissue, to subtract. "
                          "Without this the novel-junction class is novel "
                          "versus the annotation, not tumour-specific.")
-    ap.add_argument("--noncoding", action="store_true",
-                    help="also tile ORFs from annotated non-coding "
-                         "transcripts (lincRNA, antisense, retained intron, "
-                         "pseudogene …). These are in the reference "
-                         "annotation, so no other class reaches them, and "
-                         "they have no annotated protein. Restricted to the "
-                         "genes in your --tpm table unless you override it, "
-                         "because tiling every lincRNA in GENCODE is tens of "
-                         "millions of peptides.")
+    cls = ap.add_argument_group(
+        "which candidate classes to produce",
+        "Give none of these and you get the default: novel junctions and "
+        "intergenic ORFs, plus the variant class if you passed --vcf and the "
+        "fusion class if you passed --fusions. Give any of them and you get "
+        "exactly those. Every class is checked against the reference "
+        "proteome and, with --sixframe-fasta or --build-sixframe, against a "
+        "six-frame translation of the reference transcripts, so what "
+        "survives is sequence the reference does not contain anywhere.")
+    cls.add_argument("--noveljunctions", action="store_true",
+                     help="peptides spanning a splice junction that is in "
+                          "your GTF and not in the reference annotation.")
+    cls.add_argument("--intergenic", action="store_true",
+                     help="ORFs in assembled transcripts that overlap no "
+                          "reference gene.")
+    cls.add_argument("--noncoding", action="store_true",
+                     help="ORFs in annotated non-coding transcripts "
+                          "(lincRNA, antisense, retained intron, processed "
+                          "transcript, pseudogenes). They are in the "
+                          "annotation, so no other class reaches them, and "
+                          "they have no annotated protein. Restricted to the "
+                          "genes in your --tpm table unless you override it, "
+                          "because tiling every lincRNA in GENCODE is tens "
+                          "of millions of peptides.")
+    cls.add_argument("--lincrna", action="store_true",
+                     help="the non-coding class narrowed to lincRNA and "
+                          "lncRNA biotypes only.")
+    cls.add_argument("--novelmut", action="store_true",
+                     help="peptides spanning a somatic variant from --vcf: "
+                          "substitutions, in-frame indels, and the whole "
+                          "novel tail a frameshift creates. Implied by "
+                          "--vcf when no other class flag is given.")
+    cls.add_argument("--fusion", action="store_true",
+                     help="peptides spanning a gene fusion from --fusions. "
+                          "Implied by --fusions when no other class flag is "
+                          "given.")
+    cls.add_argument("--ref-only", "--refonly", dest="ref_only",
+                     action="store_true",
+                     help="the opposite of all of the above: tile the "
+                          "reference proteome for the expressed genes and "
+                          "produce no novel class at all. Use it for a "
+                          "baseline of ordinary self peptides to compare the "
+                          "novel ones against.")
     ap.add_argument("--noncoding-genes",
                     help="gene symbols to restrict the non-coding class to "
                          "(default: the genes in --tpm)")
@@ -214,14 +273,51 @@ def main():
                          "retained_intron, processed_transcript and the "
                          "pseudogene classes.")
     ap.add_argument("--no-novel", action="store_true",
-                    help="skip the novel classes entirely: no GTF diff, no "
-                         "junction and no intergenic candidates.")
+                    help=argparse.SUPPRESS)
     ap.add_argument("--no-annotated", action="store_true",
-                    help="skip tiling the reference proteome, so only the "
-                         "novel and non-coding classes are produced.")
+                    help=argparse.SUPPRESS)
     ap.add_argument("--no-intergenic", action="store_true",
-                    help="keep the novel-junction class but drop the "
-                         "intergenic one.")
+                    help=argparse.SUPPRESS)
+
+    var = ap.add_argument_group("somatic variants and fusions (optional)")
+    var.add_argument("--vcf",
+                     help="per-sample VCF of somatic variants. Turns on the "
+                          "variant class: the reference CDS is rebuilt from "
+                          "--genome, the ALT allele substituted, and every "
+                          "peptide touching the change emitted. The REF "
+                          "allele is checked against the genome, so a VCF "
+                          "from another build is refused rather than "
+                          "mistranslated.")
+    var.add_argument("--sample",
+                     help="which sample column of a multi-sample VCF to "
+                          "read. Variants genotyped 0/0 or ./. there are "
+                          "skipped.")
+    var.add_argument("--keep-filtered", action="store_true",
+                     help="translate variants whose FILTER is not PASS as "
+                          "well (default: PASS and '.' only)")
+    var.add_argument("--fusions",
+                     help="a fusion caller's output: Arriba's fusions.tsv or "
+                          "STAR-Fusion's coding-effect table. A GTF cannot "
+                          "hold an interchromosomal fusion, which is why "
+                          "this is a separate input; a same-strand "
+                          "readthrough between neighbours is caught by the "
+                          "junction class already.")
+    var.add_argument("--fusion-format", default="auto",
+                     choices=["auto", "arriba", "starfusion"],
+                     help="default auto, decided from the header")
+    var.add_argument("--drop-sixframe", action="store_true",
+                     help="for the variant and fusion classes, drop peptides "
+                          "that also occur in a six-frame translation of the "
+                          "reference instead of recording them in the "
+                          "in_reference_sixframe column. Off by default: a "
+                          "frameshift tail is an alternative frame of the "
+                          "reference by construction, so dropping those "
+                          "removes exactly the peptides the class exists to "
+                          "find. No normal cell translates that frame, "
+                          "because no normal cell carries the frameshift.")
+    var.add_argument("--min-fusion-confidence", default="",
+                     choices=["", "low", "medium", "high"],
+                     help="Arriba only: drop calls below this confidence")
     ap.add_argument("--in-frame-only", action="store_true",
                     help="keep only junction peptides whose frame agrees "
                          "with the reference CDS (frame_support = "
@@ -355,6 +451,57 @@ def main():
     log = lambda *m: print(*m, file=sys.stderr)
     parts = []
 
+    # ---- which classes this run produces ---------------------------------
+    # The tool's job is novel peptides, so the novel classes are the default
+    # and the annotated proteome is the thing you have to ask for. Naming any
+    # class flag means exactly those classes and nothing else.
+    chosen = any([a.noveljunctions, a.intergenic, a.noncoding, a.lincrna,
+                  a.novelmut, a.fusion, a.ref_only])
+    if a.ref_only and (a.noveljunctions or a.intergenic or a.noncoding
+                       or a.lincrna or a.novelmut or a.fusion):
+        sys.exit("--ref-only produces no novel class, so it cannot be "
+                 "combined with one. Drop it, or drop the others.")
+    if a.ref_only:
+        do_junction = do_intergenic = do_noncoding = False
+        do_variant = do_fusion = False
+        do_annotated = True
+    elif chosen:
+        do_junction = a.noveljunctions
+        do_intergenic = a.intergenic
+        do_noncoding = a.noncoding or a.lincrna
+        do_variant = a.novelmut
+        do_fusion = a.fusion
+        do_annotated = False
+    else:
+        do_junction = do_intergenic = True
+        do_noncoding = False
+        do_variant = bool(a.vcf)
+        do_fusion = bool(a.fusions)
+        do_annotated = False
+    # The old negative flags still work, so existing scripts do not break.
+    if a.no_novel:
+        do_junction = do_intergenic = do_noncoding = False
+    if a.no_intergenic:
+        do_intergenic = False
+    if a.no_annotated:
+        do_annotated = False
+    if a.lincrna and not a.noncoding_biotypes:
+        a.noncoding_biotypes = "lincRNA,lncRNA"
+    if do_variant and not a.vcf:
+        sys.exit("--novelmut needs --vcf: the variant class is built from "
+                 "the sample's own variants, not from the annotation.")
+    if do_fusion and not a.fusions:
+        sys.exit("--fusion needs --fusions: a fusion cannot be read off a "
+                 "GTF, so a caller's output has to be supplied.")
+    if a.vcf and not do_variant:
+        log("NOTE: --vcf was given but the class flags you chose do not "
+            "include --novelmut, so the VCF is not used.")
+    if a.fusions and not do_fusion:
+        log("NOTE: --fusions was given but the class flags you chose do not "
+            "include --fusion, so the fusion calls are not used.")
+    do_novel = do_junction or do_intergenic or do_noncoding
+    a.no_intergenic = not do_intergenic
+
     # ---- 0a. select which transcripts are worth tiling --------------------
     # Before any peptide exists. Selecting afterwards would score peptides
     # from transcripts that were never of interest and then throw the work
@@ -405,41 +552,49 @@ def main():
     if not tpm:
         sys.exit(f"{a.tpm}: no usable rows")
 
+    # ---- 0b. the six-frame reference, built if asked ---------------------
+    # Every class is checked against this, so it is built before any of them.
+    if a.build_sixframe:
+        if not (a.reference_gtf and a.genome):
+            sys.exit("--build-sixframe needs --reference-gtf and --genome")
+        if a.sixframe_fasta:
+            sys.exit("give either --build-sixframe or --sixframe-fasta, "
+                     "not both")
+        built = os.path.join(a.out_dir, "reference_transcripts.fa.gz")
+        if os.path.exists(built):
+            log(f"\nreusing {built}")
+        else:
+            log("\n=== step 0: building the transcript FASTA ===")
+            subprocess.run(
+                [sys.executable, os.path.join(HERE, "make_transcriptome.py"),
+                 "--reference-gtf", a.reference_gtf,
+                 "--genome", a.genome, "--out", built], check=True)
+        a.sixframe_fasta = built
+
     # ---- 1. novel: junctions and intergenic ORFs -------------------------
-    if not a.no_novel:
+    if do_novel:
         for need in ("reference_gtf", "genome"):
             if not getattr(a, need):
-                sys.exit(f"--{need.replace('_', '-')} is required unless you "
-                         f"pass --no-novel")
+                sys.exit(f"--{need.replace('_', '-')} is required for the "
+                         f"junction, intergenic and non-coding classes")
         # With --noncoding and no assembly of your own, the reference stands
         # in for both sides of the diff: it has no novel junctions against
         # itself, which is correct, and the non-coding class is read off the
         # annotation anyway. That is the lincRNA-counts-only case.
         if not a.gtf:
-            if not a.noncoding:
-                sys.exit("--gtf is required unless you pass --no-novel, or "
-                         "--noncoding to work from the reference annotation "
-                         "alone")
+            if not do_noncoding:
+                sys.exit("--gtf is required for the junction and intergenic "
+                         "classes: they are a diff of your assembly against "
+                         "the reference. Pass --noncoding or --lincrna to "
+                         "work from the reference annotation alone, or "
+                         "--ref-only for annotated peptides only.")
             log("no --gtf: working from the reference annotation alone, so "
                 "the novel-junction and intergenic classes are empty and only "
                 "the non-coding class is produced")
             a.gtf = a.reference_gtf
             a.no_intergenic = True
-        if a.build_sixframe:
-            if a.sixframe_fasta:
-                sys.exit("give either --build-sixframe or --sixframe-fasta, "
-                         "not both")
-            built = os.path.join(a.out_dir, "reference_transcripts.fa.gz")
-            if os.path.exists(built):
-                log(f"\nreusing {built}")
-            else:
-                log("\n=== step 0: building the transcript FASTA ===")
-                subprocess.run(
-                    [sys.executable, os.path.join(HERE, "make_transcriptome.py"),
-                     "--reference-gtf", a.reference_gtf,
-                     "--genome", a.genome, "--out", built], check=True)
-            a.sixframe_fasta = built
-
+            do_intergenic = False
+            do_junction = False
         nov = os.path.join(a.out_dir, "candidates_novel.tsv")
         orf_fa = os.path.join(a.out_dir, "novel_orfs.faa")
         cmd = [sys.executable, os.path.join(HERE, "novel_peptides.py"),
@@ -458,9 +613,11 @@ def main():
         if a.known_junctions:
             cmd += ["--known-junctions", a.known_junctions,
                     "--junction-coords", a.junction_coords]
-        if a.no_intergenic:
+        if not do_intergenic:
             cmd.append("--no-intergenic")
-        if a.noncoding:
+        if not do_junction:
+            cmd.append("--no-junction")
+        if do_noncoding:
             cmd += ["--noncoding", "--noncoding-genes",
                     a.noncoding_genes or a.tpm]
             if a.noncoding_biotypes:
@@ -474,20 +631,78 @@ def main():
         rc = subprocess.run(cmd).returncode
         if rc == 0 and os.path.exists(nov):
             parts.append(nov)
-        elif a.no_annotated:
-            sys.exit("the novel classes produced nothing and --no-annotated "
-                     "leaves nothing else to score. See the messages above.")
+        elif not (do_variant or do_fusion or do_annotated):
+            sys.exit("the GTF classes produced nothing and no other class "
+                     "was asked for, so there is nothing to score. See the "
+                     "messages above.")
         else:
-            log("  the novel classes produced nothing; continuing with the "
-                "annotated class alone. If you expected novel candidates, "
-                "read the messages above before using this run.")
+            log("  the GTF classes produced nothing; continuing with the "
+                "other classes. If you expected junction or intergenic "
+                "candidates, read the messages above before using this run.")
         if not a.sixframe_fasta:
             log("  NOTE: no --sixframe-fasta, so the reference check was "
                 "against the proteome only. A novel peptide can still exist "
                 "in an unannotated frame of a reference transcript.")
 
+    # ---- 1b. somatic variants from the VCF -------------------------------
+    if do_variant:
+        if not (a.reference_gtf and a.genome):
+            sys.exit("the variant class needs --reference-gtf and --genome: "
+                     "the CDS is rebuilt from the genome so the ALT allele "
+                     "can be substituted and translated")
+        log("\n=== step 1b: somatic variants ===")
+        vout = os.path.join(a.out_dir, "candidates_variant.tsv")
+        vcmd = [sys.executable, os.path.join(HERE, "variant_peptides.py"),
+                "--vcf", a.vcf, "--reference-gtf", a.reference_gtf,
+                "--genome", a.genome, "--proteome", a.proteome,
+                "--lengths", a.lengths, "--alleles", a.alleles,
+                "--patient", a.patient, "--expression", a.tpm,
+                "--flank-width", str(a.flank_width), "--out", vout,
+                "--orf-fasta", os.path.join(a.out_dir, "variant_proteins.faa"),
+                "--report", os.path.join(a.out_dir, "variant_report.txt")]
+        vcmd += (["--reference-check", "sixframe",
+                  "--sixframe-fasta", a.sixframe_fasta]
+                 if a.sixframe_fasta else ["--reference-check", "proteome"])
+        if a.sample:
+            vcmd += ["--sample", a.sample]
+        if a.keep_filtered:
+            vcmd.append("--keep-filtered")
+        # An empty VCF, or one with only non-coding variants, is a result and
+        # not a crash: the other classes still have something to say.
+        if a.drop_sixframe:
+            vcmd.append("--drop-sixframe")
+        if subprocess.run(vcmd).returncode == 0 and os.path.exists(vout):
+            parts.append(vout)
+        else:
+            log("  the variant class produced nothing; see the messages "
+                "above before concluding the sample has no coding variants.")
+
+    # ---- 1c. fusions from a caller ---------------------------------------
+    if do_fusion:
+        log("\n=== step 1c: gene fusions ===")
+        fout = os.path.join(a.out_dir, "candidates_fusion.tsv")
+        fcmd = [sys.executable, os.path.join(HERE, "fusion_peptides.py"),
+                "--fusions", a.fusions, "--fusion-format", a.fusion_format,
+                "--proteome", a.proteome, "--lengths", a.lengths,
+                "--alleles", a.alleles, "--patient", a.patient,
+                "--expression", a.tpm,
+                "--flank-width", str(a.flank_width), "--out", fout,
+                "--orf-fasta", os.path.join(a.out_dir, "fusion_proteins.faa"),
+                "--report", os.path.join(a.out_dir, "fusion_report.txt")]
+        fcmd += (["--reference-check", "sixframe",
+                  "--sixframe-fasta", a.sixframe_fasta]
+                 if a.sixframe_fasta else ["--reference-check", "proteome"])
+        if a.min_fusion_confidence:
+            fcmd += ["--min-confidence", a.min_fusion_confidence]
+        if a.drop_sixframe:
+            fcmd.append("--drop-sixframe")
+        if subprocess.run(fcmd).returncode == 0 and os.path.exists(fout):
+            parts.append(fout)
+        else:
+            log("  the fusion class produced nothing; see the messages above.")
+
     # ---- 2. annotated candidates from the expressed proteome -------------
-    if not a.no_annotated:
+    if do_annotated:
         log("\n=== step 2: annotated candidates ===")
         prot = read_proteome(a.proteome)
         log(f"  {len(prot):,} proteins in the proteome")
@@ -517,7 +732,10 @@ def main():
         parts.append(ann)
 
     if not parts:
-        sys.exit("nothing to do: both --no-novel and --no-annotated were given")
+        sys.exit("nothing to do: no candidate class was produced. Give at "
+                 "least one of --noveljunctions, --intergenic, --noncoding, "
+                 "--lincrna, --novelmut, --fusion or --ref-only, or none of "
+                 "them for the default.")
 
     # ---- 2.5 antigen generation terms ------------------------------------
     # Annotates the CANDIDATE table, before ranking, so the cleavage score and
@@ -534,7 +752,8 @@ def main():
     fields = ["patient", "peptide", "hla_allele", "gene", "tpm", "origin",
               "transcript", "chrom", "junction", "strand", "frame",
               "frame_support", "biotype", "n_flank", "c_flank",
-              "junction_offset_in_peptide", "orf_id"]
+              "junction_offset_in_peptide", "orf_id",
+              "in_reference_sixframe"]
     if selection:
         fields += ["selection", "log2fc"]
     total, perclass, dropped = 0, {}, {}
@@ -562,16 +781,32 @@ def main():
                     r.get("origin", ""), 0) + 1
     if want_proc:
         log("\n=== step 2.5: antigen generation terms ===")
+        # One FASTA for every class that has its own protein: de novo ORFs,
+        # mutant proteins, fusion proteins. The signal-peptide and ERAP1
+        # steps key on orf_id, so a class whose protein is missing here
+        # silently stays "mature" instead of being called.
         fa_known = os.path.join(a.out_dir, "novel_orfs.faa")
+        pieces = [q for q in (fa_known,
+                              os.path.join(a.out_dir, "variant_proteins.faa"),
+                              os.path.join(a.out_dir, "fusion_proteins.faa"))
+                  if os.path.exists(q) and os.path.getsize(q)]
+        if len(pieces) > 1:
+            fa_known = os.path.join(a.out_dir, "all_novel_proteins.faa")
+            with open(fa_known, "w") as out:
+                for q in pieces:
+                    with open(q) as fh:
+                        out.write(fh.read())
+        elif pieces:
+            fa_known = pieces[0]
         if (a.signalp and not a.orf_proteins
                 and os.path.exists(fa_known) and os.path.getsize(fa_known)):
             # Their prediction, our sequences: without the sequences the call
             # cannot be placed and the row silently stays mature.
             a.orf_proteins = fa_known
         if not a.signalp and not a.no_signal_prediction:
-            fa = os.path.join(a.out_dir, "novel_orfs.faa")
+            fa = fa_known
             if os.path.exists(fa) and os.path.getsize(fa):
-                sp_out = os.path.join(a.out_dir, "novel_orfs_sp.txt")
+                sp_out = os.path.join(a.out_dir, "novel_proteins_sp.txt")
                 spdir = os.path.join(HERE, "processing", "signalp_free")
                 subprocess.run(
                     [sys.executable, os.path.join(spdir, "sp_predict.py"),
@@ -663,7 +898,8 @@ def main():
     with open(man, "w") as fh:
         fh.write("inputs\n")
         for k in ("gtf", "reference_gtf", "genome", "proteome", "matrix",
-                  "tpm", "sixframe_fasta", "known_junctions"):
+                  "tpm", "sixframe_fasta", "known_junctions", "vcf",
+                  "fusions"):
             fh.write(f"  {k}: {getattr(a, k) or '(none)'}\n")
         if selection:
             fh.write(f"  groups: {', '.join(a.group)}\n")
@@ -688,6 +924,14 @@ def main():
                      "not six-frame translations\n")
         fh.write("  - intergenic and non-coding ORFs are hypotheses; "
                  "nothing here shows they are translated\n")
+        if do_variant:
+            fh.write("  - variant peptides are as good as the VCF: an "
+                     "unfiltered germline variant here becomes a 'novel' "
+                     "peptide that every cell in the body presents\n")
+        if do_fusion:
+            fh.write("  - the fused protein is the caller's translation, "
+                     "not ours. A wrong breakpoint or isoform there is a "
+                     "wrong peptide here\n")
         if want_proc and smm:
             fh.write("  - proteasmm_const / proteasmm_immuno are reported, "
                      "not folded into the score, and are unbounded "
