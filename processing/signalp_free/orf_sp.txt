@@ -1,0 +1,3 @@
+# sp_predict.py (licence-free, fitted on UniProt human signal peptides); threshold 0.9
+# ID	Prediction	OTHER	SP(Sec/SPI)	CS Position
+INTER_T1|+|f1|0	SP(Sec/SPI)	0.0028	0.9972	CS pos: 24-25. Probable protein

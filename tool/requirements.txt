@@ -1,0 +1,5 @@
+mhcflurry>=2.1
+# scoring needs only the two below plus mhcflurry's own deps;
+# scikit-learn is required only to RETRAIN the detectability model
+numpy
+pandas

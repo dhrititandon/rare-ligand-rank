@@ -1,0 +1,14 @@
+# sp_predict.py (licence-free, fitted on UniProt human signal peptides); threshold 0.9
+# ID	Prediction	OTHER	SP(Sec/SPI)	CS Position
+INS	SP(Sec/SPI)	0.0028	0.9972	CS pos: 24-25. Probable protein
+ALB	SP(Sec/SPI)	0.0312	0.9688	CS pos: 18-19. Probable protein
+EGFR	SP(Sec/SPI)	0.0050	0.9950	CS pos: 24-25. Probable protein
+CD74	OTHER	0.9998	0.0002	
+TP53	OTHER	0.9999	0.0001	
+ACTB	OTHER	0.9994	0.0006	
+MUC1	SP(Sec/SPI)	0.0053	0.9947	CS pos: 23-24. Probable protein
+KRT5	OTHER	0.9952	0.0048	
+IL6	OTHER	0.5021	0.4979	
+VEGFA	OTHER	1.0000	0.0000	
+CALR	OTHER	0.4346	0.5654	
+B2M	OTHER	0.1360	0.8640	

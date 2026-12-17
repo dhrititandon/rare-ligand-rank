@@ -1,0 +1,25 @@
+# the setup script's virtualenv and the downloaded MHCflurry models
+.venv/
+.mhcflurry/
+__pycache__/
+*.pyc
+
+# run outputs
+run*/
+results/
+*.out
+*.err
+
+# large reference inputs are never committed: they are fetched per machine
+*.fa
+*.fa.gz
+*.fasta
+*.fasta.gz
+*.gtf
+*.gtf.gz
+*.gct
+*.gct.gz
+
+# but the small bundled fixtures are
+!processing/signalp_free/test.fasta
+!processing/signalp_free/orfs.faa

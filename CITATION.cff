@@ -1,0 +1,14 @@
+cff-version: 1.2.0
+title: rare-ligand-rank
+message: >-
+  If you use this pipeline, please cite it and the third-party
+  models it calls. See THIRD_PARTY.md for the list; the
+  pipeline is not a substitute for citing MHCflurry,
+  NetCleave and ProteaSMM.
+type: software
+authors:
+  - given-names: FIXME
+    family-names: FIXME
+    orcid: FIXME
+repository-code: FIXME
+license: FIXME

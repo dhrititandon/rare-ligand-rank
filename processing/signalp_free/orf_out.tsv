@@ -1,0 +1,4 @@
+peptide	hla_allele	orf_id	gene	patient	n_flank	c_flank	proc_netcleave	proc_netchop_cterm	proc_netchop_20s	proc_immuno_minus_const	proteasmm_const	proteasmm_immuno	proteasmm_immuno_minus_const	erap1_activity_used	erap1_trim	erap1_cterm_substrate	signal_peptide	signal_peptide_source	has_transmembrane	sp_region_origin	peptide_start	peptide_occurrences	secretory_route	cterm_constraint_applies
+MRLLPLLAL	HLA-A*02:01	INTER_T1|+|f1|0		A	MALW	LALWGPDP					1.0603	1.4967	0.4364	1.00	0.620	1.0	1	signalp		signal	5	1	1	0
+PAAAFVNQH	HLA-A*02:01	INTER_T1|+|f1|0		A	LLALWGPD	LCGSHLVE					0.8725	0.9196	0.0471	1.00	0.700	0.5	1	signalp		straddle	21	1	0	1
+CGSHLVEAL	HLA-A*02:01	INTER_T1|+|f1|0		A	AAFVNQHL	YLVCGERG					1.2174	1.6076	0.3902	1.00	0.700	1.0	1	signalp		mature	31	1	0	1

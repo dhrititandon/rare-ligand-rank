@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rare-ligand-rank — non-canonical HLA class-I candidates from RNA-seq</title>
+<meta name="description" content="A pipeline that turns an assembled transcriptome into ranked HLA class-I peptide candidates from novel splice junctions, intergenic ORFs and non-coding ORFs.">
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #16181d;
+    --muted: #5b6270;
+    --line: #e2e5ea;
+    --accent: #1f5fa9;
+    --code-bg: #f5f6f8;
+    --warn-bg: #fdf6e7;
+    --warn-line: #e3c067;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14161a;
+      --fg: #e8eaee;
+      --muted: #a0a7b4;
+      --line: #2b2f37;
+      --accent: #7fb3ee;
+      --code-bg: #1c1f25;
+      --warn-bg: #2a2317;
+      --warn-line: #7a6228;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 820px; margin: 0 auto; padding: 0 24px 96px; }
+  header { border-bottom: 1px solid var(--line); padding: 56px 0 32px; margin-bottom: 40px; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 12px; letter-spacing: -0.02em; }
+  h2 {
+    font-size: 1.3rem; margin: 48px 0 16px; letter-spacing: -0.01em;
+    padding-top: 24px; border-top: 1px solid var(--line);
+  }
+  h3 { font-size: 1.05rem; margin: 32px 0 10px; }
+  header p.lede { font-size: 1.1rem; color: var(--muted); margin: 0; max-width: 60ch; }
+  p { max-width: 68ch; }
+  a { color: var(--accent); }
+  code {
+    font-family: var(--mono); font-size: 0.875em;
+    background: var(--code-bg); padding: 0.15em 0.4em; border-radius: 4px;
+  }
+  pre {
+    background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px;
+    padding: 16px; overflow-x: auto; font-size: 0.85rem; line-height: 1.55;
+  }
+  pre code { background: none; padding: 0; font-size: 1em; }
+  table { border-collapse: collapse; width: 100%; margin: 20px 0; font-size: 0.925rem; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; }
+  td code { white-space: nowrap; }
+  .note {
+    background: var(--warn-bg); border-left: 3px solid var(--warn-line);
+    padding: 14px 18px; margin: 24px 0; border-radius: 0 6px 6px 0;
+  }
+  .note p { margin: 0; max-width: none; }
+  .note p + p { margin-top: 10px; }
+  ol, ul { max-width: 68ch; padding-left: 1.3em; }
+  li { margin: 6px 0; }
+  footer {
+    margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 0.9rem;
+  }
+  .classes { display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 24px 0; }
+  .classes > div { background: var(--bg); padding: 16px 18px; }
+  .classes h3 { margin: 0 0 6px; font-size: 0.95rem; font-family: var(--mono); }
+  .classes p { margin: 0; color: var(--muted); font-size: 0.925rem; max-width: none; }
+  @media (min-width: 640px) { .classes { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>rare-ligand-rank</h1>
+  <p class="lede">From an assembled transcriptome to a ranked shortlist of HLA
+  class-I peptide candidates, including the ones that canonical pipelines never
+  look at: novel splice junctions, intergenic ORFs and non-coding ORFs.</p>
+</header>
+
+<div class="note">
+  <p><strong>What this predicts, and what it does not.</strong> The scoring
+  model predicts whether mass spectrometry would <em>detect</em> a peptide that
+  is already presented. It does not predict immunogenicity. Whether a T cell
+  responds to a candidate is a separate and much weaker question, and nothing
+  in these rankings answers it.</p>
+</div>
+
+<h2>The problem it addresses</h2>
+
+<p>Immunopeptidomics has a blind spot. A peptide can be genuinely presented on
+the cell surface and still never appear in an elution experiment, because
+detection depends on ionisation, abundance and instrument behaviour rather than
+on biology alone. Ranking candidates by how well they bind tells you nothing
+about that gap.</p>
+
+<p>Two further gaps compound it. Standard pipelines tile the annotated proteome,
+so a peptide spanning a tumour-specific splice junction, or translated from a
+lincRNA, is absent from the candidate list before any scoring happens. And they
+rank on plain abundance, when the question that usually matters is whether a
+transcript is abundant <em>here and not in the control</em>.</p>
+
+<p>This pipeline closes all three: it generates the non-canonical candidates,
+it can select transcripts by sample group first, and it reports two rankings
+side by side, one that penalises predicted mass-spec detectability and one that
+ignores it.</p>
+
+<h2>Candidate classes</h2>
+
+<div class="classes">
+  <div>
+    <h3>novel_junction</h3>
+    <p>Peptides spanning a splice junction present in your assembly and absent
+    from the reference annotation. The reading frame is recovered from the
+    reference CDS where one exists, so each peptide is labelled
+    <code>reference_cds</code>, <code>alt_frame</code> or <code>unknown</code>
+    rather than all three frames being emitted blindly.</p>
+  </div>
+  <div>
+    <h3>novel_intergenic</h3>
+    <p>ORFs from assembled transcripts that overlap no reference gene. All
+    frames are called from scratch, because there is no annotated frame to
+    inherit.</p>
+  </div>
+  <div>
+    <h3>noncoding_orf</h3>
+    <p>ORFs from annotated non-coding transcripts: lincRNAs, antisense
+    transcripts, retained introns, pseudogenes. These are in the annotation, so
+    they are not novel, and they have no protein entry, so nothing else reaches
+    them.</p>
+  </div>
+  <div>
+    <h3>annotated</h3>
+    <p>The conventional class, tiled from the reference proteome for the genes
+    your expression table says are expressed.</p>
+  </div>
+</div>
+
+<p>Every candidate is checked against the reference proteome and, with
+<code>--build-sixframe</code>, against the six-frame translation of the
+reference transcriptome. A peptide that already exists somewhere in the
+reference is not novel and is dropped.</p>
+
+<h2>Install</h2>
+
+<pre><code>git clone https://github.com/dhrititandon/rare-ligand-rank.git
+cd rare-ligand-rank
+bash setup.sh</code></pre>
+
+<p><code>setup.sh</code> creates a virtualenv, installs MHCflurry, downloads its
+models, and runs both self-test suites. It needs outbound network once, for a
+roughly 200 MB model download; on a cluster, run it on a login node. Both
+suites must pass before a real run:</p>
+
+<pre><code>python tool/scripts/selftest.py   # 28 checks, the scoring model
+python selftest_novel.py          # 54 checks, the candidate machinery</code></pre>
+
+<p><code>selftest_novel.py</code> builds a synthetic genome and annotation with
+known answers and checks junction calling, frame recovery, the reference
+checks, the three junction coordinate conventions, the abundance scaling, the
+signal-peptide gate and the group selection rules. It takes a couple of seconds
+and needs no network.</p>
+
+<h2>Run</h2>
+
+<pre><code>python run_pipeline.py \
+    --gtf             assembled.gtf \
+    --reference-gtf   gencode.annotation.gtf.gz \
+    --genome          GRCh38.primary_assembly.genome.fa.gz \
+    --proteome        UP000005640_9606.fasta.gz \
+    --tpm             tpm.tsv \
+    --alleles         "HLA-A*02:01,HLA-B*07:02" \
+    --patient         SAMPLE_ID \
+    --build-sixframe \
+    --known-junctions normals_junctions.tsv \
+    --noncoding \
+    --out-dir         run_SAMPLE_ID</code></pre>
+
+<p>Run it once per sample. Alleles and abundances are per-patient, and pooling
+samples scores every peptide against every allele in the file.</p>
+
+<h3>Selecting transcripts by group</h3>
+
+<p>Give a sample matrix and two groups instead of a single abundance column,
+and the pipeline selects transcripts before generating any peptide.</p>
+
+<pre><code>python run_pipeline.py \
+    --matrix    tpm_matrix.tsv \
+    --group     WT=sampleA,sampleC \
+    --group     Mut=sampleD,sampleE \
+    --test Mut --reference WT \
+    --selection unique \
+    ...</code></pre>
+
+<table>
+  <thead><tr><th><code>--selection</code></th><th>A transcript is kept when</th></tr></thead>
+  <tbody>
+    <tr><td><code>differential</code></td><td>it is higher in the test group by at least <code>--min-log2fc</code> (default 1.0, a doubling) and reaches <code>--min-tpm</code> there</td></tr>
+    <tr><td><code>unique</code></td><td>it is on in the test group and off in the reference: above <code>--min-tpm</code> in the test samples, and at or below <code>--max-off-tpm</code> (default 0.5) in <em>every</em> reference sample</td></tr>
+    <tr><td><code>either</code></td><td>the union of the two, with a <code>selection</code> column recording which rule each row met</td></tr>
+  </tbody>
+</table>
+
+<p>Selection decides what gets tiled; abundance still orders what comes out. The
+selected transcripts carry their real test-group mean TPM forward, so a selected
+transcript at 200 TPM still outranks a selected one at 5.</p>
+
+<div class="note">
+  <p><strong>This is not differential expression testing.</strong> With two or
+  three samples a group there is no usable statistics, and the pipeline does not
+  pretend otherwise: selection is on effect size and on presence or absence. A
+  Welch column appears in <code>selection_stats.tsv</code> once a group has
+  three or more samples, as a sanity column only. It selects nothing and is not
+  corrected for multiple testing.</p>
+  <p>For calibrated differential expression, run DESeq2 or limma-voom on the
+  counts and pass the result in as the matrix, which works unchanged.</p>
+</div>
+
+<h2>The two rankings</h2>
+
+<p>Every run writes both, and neither is a probability.</p>
+
+<table>
+  <thead><tr><th>Table</th><th>Score</th><th>Question it answers</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><code>top50_blindspot*.tsv</code></td>
+      <td><code>term × (1 − p_detect) × expression_weight</code></td>
+      <td>likely presented <em>and</em> likely missed by mass spectrometry</td>
+    </tr>
+    <tr>
+      <td><code>top50_presence*.tsv</code></td>
+      <td><code>term × expression_weight</code></td>
+      <td>likely presented, detectability ignored</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>Each comes with a per-class variant as well as the overall table. The two
+differ only by the <code>(1 − p_detect)</code> factor, so a peptide high in one
+and low in the other is positioned by predicted detectability rather than by
+biology. <code>run_report.txt</code> counts those cases.</p>
+
+<h2>What goes into the score</h2>
+
+<ol>
+  <li><strong>Binding.</strong> MHCflurry 2.0, itself an ensemble of neural
+  networks, run with real flanking sequence rather than with empty flanks.</li>
+  <li><strong>Mass-spec detectability.</strong> A logistic regression and a
+  sequence CNN, averaged in logit space and Platt-calibrated.</li>
+  <li><strong>Antigen generation.</strong> NetCleave for C-terminal cleavage,
+  a rule-based ERAP1 trimming term, and a signal-peptide call that decides
+  whether the cleavage constraint applies to a peptide at all.</li>
+  <li><strong>Abundance.</strong> Log-scaled TPM, with no ceiling by default,
+  normalised by the highest value in your expression table so the same gene
+  scores the same in every run against that table.</li>
+</ol>
+
+<p>The score term blends the affinity percentile and the cleavage score, 0.77
+to 0.23. TAP transport is deliberately not modelled; the
+<code>term_source</code> column on every row records which inputs actually
+contributed, so a row scored on affinity alone is visible rather than silently
+blended.</p>
+
+<p>The two ProteaSMM matrices, a matched constitutive and immunoproteasome
+pair, are reported in their own columns and not folded into the score. They are
+unbounded regression outputs rather than probabilities, and the difference
+between them is a tendency, not a measurement of proteasome form.</p>
+
+<h2>Reading the output</h2>
+
+<table>
+  <thead><tr><th>File</th><th>What it tells you</th></tr></thead>
+  <tbody>
+    <tr><td><code>MANIFEST.txt</code></td><td>Inputs, candidate counts per class, and the caveats that apply to that specific run. Read it before the tables.</td></tr>
+    <tr><td><code>selection_stats.tsv</code></td><td>Every transcript's group means, fold change, and how close it came. This is what distinguishes a transcript that was not selected from a peptide that ranked low.</td></tr>
+    <tr><td><code>novel_report.txt</code></td><td>Junctions found, reading frames, and what the reference check dropped.</td></tr>
+    <tr><td><code>run_report.txt</code></td><td>Columns used, rows dropped with reasons, and how far the two rankings and the two model arms disagree.</td></tr>
+  </tbody>
+</table>
+
+<h2>Things that will bite you</h2>
+
+<ol>
+  <li><strong>"Novel" means novel versus the annotation, not tumour-specific.</strong>
+  Without <code>--known-junctions</code>, a junction missing from GENCODE may be
+  ordinary splicing that nobody annotated. Runs without a normals panel say so
+  in <code>MANIFEST.txt</code>.</li>
+  <li><strong>Check the junction coverage figure.</strong> A run with a normals
+  panel reports what fraction of reference junctions the panel covers. If it is
+  low, <code>--junction-coords</code> is wrong and nothing was subtracted. Use
+  <code>intron1</code> for STAR, regtools and GTEx.</li>
+  <li><strong>Never pass the genome as <code>--sixframe-fasta</code>.</strong>
+  Six frames of the genome contain every peptide there could be, so the check
+  drops everything. Use the transcriptome, or <code>--build-sixframe</code>.</li>
+  <li><strong>An intergenic or non-coding ORF is a hypothesis.</strong> Nothing
+  here shows it is translated; that takes Ribo-seq. These are predicted ORFs,
+  not novel proteins.</li>
+  <li><strong>TPM, not raw counts.</strong> Counts are not length-normalised,
+  and the abundance term reads the number as abundance, so a short gene ranks as
+  though it were lowly expressed. lincRNAs are short, so this matters most
+  exactly where you care. The pipeline warns; it cannot fix it.</li>
+  <li><strong>The evidence is 9mer evidence.</strong> 8-, 10- and 11mers are
+  scored but far less well supported.</li>
+</ol>
+
+<h2>Use it from Claude</h2>
+
+<p><code>SKILL.md</code> at the repository root is a Claude skill. It is
+instructions only: the scripts and the fitted models stay in the repository,
+and the skill asks for the path on first use. Save it to your Claude skills,
+clone this repository somewhere a shell can reach, and ask Claude to run the
+pipeline. It works wherever Claude has a shell.</p>
+
+<h2>Licences and citation</h2>
+
+<p>See <a href="https://github.com/dhrititandon/rare-ligand-rank/blob/main/THIRD_PARTY.md"><code>THIRD_PARTY.md</code></a>
+for every third-party component, its licence, and what you must cite. The
+pipeline is not a substitute for citing MHCflurry, NetCleave and ProteaSMM.
+NetCleave itself is not redistributed here; you supply your own checkout.</p>
+
+<footer>
+  <p>Full documentation is in
+  <a href="https://github.com/dhrititandon/rare-ligand-rank/blob/main/README.md">README.md</a>.
+  Replace <code>OWNER</code> throughout once the repository has a home.</p>
+</footer>
+
+</div>
+</body>
+</html>
