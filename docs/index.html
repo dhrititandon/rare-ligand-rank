@@ -91,12 +91,52 @@
 </header>
 
 <div class="note">
-  <p><strong>What this predicts, and what it does not.</strong> The scoring
-  model predicts whether mass spectrometry would <em>detect</em> a peptide that
-  is already presented. It does not predict immunogenicity. Whether a T cell
-  responds to a candidate is a separate and much weaker question, and nothing
-  in these rankings answers it.</p>
+  <p><strong>This does not predict immunogenicity.</strong> Nothing here says
+  whether a T cell will respond to a candidate, and no column should be read
+  that way. It predicts presentation and detection: whether a peptide is likely
+  to be there, and whether a given assay is likely to see it. Immunogenicity is
+  a separate and much weaker question that this tool does not answer.</p>
 </div>
+
+<h2>What it is for</h2>
+
+<p>The purpose is to decide which candidates are worth taking into the lab,
+from transcriptomic data alone: which peptides to order for tetramer or
+multimer staining, which to go looking for by targeted mass spectrometry, and
+which to leave out of a panel you can only afford to run once.</p>
+
+<p>Predictions are made on four kinds of evidence, each kept in its own column
+so you can see what carried a candidate.</p>
+
+<table>
+  <thead><tr><th>Evidence</th><th>What is predicted, and by what</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>HLA binding</strong></td>
+      <td>Affinity percentile and presentation score, from MHCflurry 2.0, run with the peptide's real flanking sequence rather than with empty flanks.</td>
+    </tr>
+    <tr>
+      <td><strong>Antigen generation</strong></td>
+      <td>C-terminal proteasomal cleavage (NetCleave), ERAP1 N-terminal trimming, a signal-peptide call deciding whether the cleavage constraint applies at all, and the two ProteaSMM digest matrices reported alongside.</td>
+    </tr>
+    <tr>
+      <td><strong>Abundance</strong></td>
+      <td>Log-scaled TPM of the source transcript, optionally restricted to transcripts that are differential or unique to one sample group.</td>
+    </tr>
+    <tr>
+      <td><strong>Mass-spec detectability</strong></td>
+      <td>Whether MS would recover the peptide: a logistic regression and a sequence CNN, averaged in logit space and Platt-calibrated.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p>That last one is the unusual part, and it is what makes the output a lab
+plan rather than a prediction list. A peptide can be genuinely presented and
+still never appear in an elution experiment. Ranking <em>on</em> detectability
+tells you which candidates MS should find, so a negative result means
+something; ranking <em>against</em> it tells you which real candidates MS will
+keep missing, so you reach for a tetramer instead. Both tables come out of
+every run.</p>
 
 <h2>The problem it addresses</h2>
 

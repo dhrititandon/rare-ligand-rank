@@ -4,10 +4,35 @@ Turn an assembled transcriptome into a ranked shortlist of HLA class-I peptide
 candidates, including the ones canonical pipelines never look at: novel splice
 junctions, intergenic ORFs and non-coding ORFs.
 
-**This does not predict immunogenicity.** The scoring model predicts whether
-mass spectrometry would *detect* a peptide that is already presented. Whether a
-T cell responds is a separate and much weaker question, and nothing here
-answers it.
+## What it is for
+
+The purpose is to decide which candidates are worth taking into the lab, from
+transcriptomic data alone: which peptides to order for tetramer or multimer
+staining, which to go looking for by targeted mass spectrometry, and which to
+leave out of a panel you can only afford to run once.
+
+Predictions are made on four kinds of evidence, each in its own column so you
+can see what carried a candidate:
+
+| evidence | what is predicted, and by what |
+| --- | --- |
+| **HLA binding** | affinity percentile and presentation score, MHCflurry 2.0, run with the peptide's real flanking sequence |
+| **Antigen generation** | C-terminal proteasomal cleavage (NetCleave), ERAP1 N-terminal trimming, a signal-peptide call deciding whether the cleavage constraint applies at all, and the two ProteaSMM digest matrices reported alongside |
+| **Abundance** | log-scaled TPM of the source transcript, optionally restricted to transcripts differential or unique to one sample group |
+| **Mass-spec detectability** | whether MS would recover the peptide: a logistic regression and a sequence CNN, averaged in logit space and Platt-calibrated |
+
+That last one is the unusual part, and it is what makes the output a lab plan
+rather than a prediction list. A peptide can be genuinely presented and still
+never appear in an elution experiment. Ranking on detectability tells you which
+candidates MS should find, so a negative result means something; ranking against
+it tells you which real candidates MS will keep missing, so you reach for a
+tetramer instead. Both tables come out of every run.
+
+**This does not predict immunogenicity.** Nothing here says whether a T cell
+will respond to a candidate, and no column should be read that way. It
+predicts presentation and detection: whether the peptide is likely to be there,
+and whether a given assay is likely to see it. Immunogenicity is a separate and
+much weaker question that this tool does not answer.
 
 The tool's own performance figures are stripped from this copy on purpose,
 `[withheld]` wherever a number would be, including the banner the CLI prints at
@@ -19,6 +44,7 @@ the end of every run. Do not look them up. Measure what you measure.
 
 ## Contents
 
+- [What it is for](#what-it-is-for)
 - [What it does](#what-it-does)
 - [Install, once](#install-once)
 - [Quickstart: command line](#quickstart-command-line)

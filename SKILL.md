@@ -10,6 +10,16 @@ classes: novel splice junctions, novel intergenic ORFs, annotated non-coding
 ORFs, and annotated protein-coding genes. Scoring is done by the bundled
 `rare-ligand-presence` tool.
 
+The question this answers is which candidates are worth taking into the lab
+from transcriptomic data alone: which to order for tetramer or multimer
+staining, which to chase by targeted mass spectrometry, and which to leave out
+of a panel. Predictions rest on four kinds of evidence, each reported in its
+own column: HLA binding (MHCflurry 2.0 with real flanks), antigen generation
+(NetCleave cleavage, ERAP1 trimming, the signal-peptide call, the ProteaSMM
+pair alongside), transcript abundance, and predicted mass-spec detectability.
+Say which of these carried a candidate when reporting it; `term_source` and the
+per-term columns make that visible. It does **not** predict immunogenicity.
+
 Use this when the input is RNA-seq. If the user already has a list of
 peptides, use the `rare-ligand-presence` skill directly instead; this one is
 about getting from a transcriptome to that list.
@@ -223,9 +233,12 @@ State these when reporting results. Each one has bitten this pipeline.
 4. **An intergenic or non-coding ORF is a hypothesis.** Nothing here shows it
    is translated. That takes Ribo-seq. Say "predicted ORF", never "novel
    protein", and never call a lincRNA peptide a protein product.
-5. **The model does not predict immunogenicity.** It predicts mass-spec
-   recovery of peptides that are already presented. Whether a T cell responds
-   is a separate, much weaker result.
+5. **The model does not predict immunogenicity.** Never let a report imply it.
+   It predicts presentation and detection: whether a peptide is likely to be
+   there, and whether a given assay is likely to see it. The output is a
+   decision about which candidates to take into the lab, for tetramer or
+   multimer staining or for targeted mass spectrometry, not a prediction that
+   a T cell will respond.
 6. **`p_detect` is not calibrated.** It orders peptides; the number is not a
    probability of anything on new data.
 7. **The evidence is 9mer evidence.** 8-, 10- and 11mers are scored but far
