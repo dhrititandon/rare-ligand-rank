@@ -335,7 +335,7 @@ present), the `top50_presence_*` equivalents without the MS penalty, and
 `run_report.txt` for what was dropped and why. `*_noseqnet.tsv` copies are the
 logistic model alone, without the CNN.
 
-### Identity and provenance
+### Output column headers
 
 | column | meaning |
 | --- | --- |
