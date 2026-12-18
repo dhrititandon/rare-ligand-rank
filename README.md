@@ -26,9 +26,9 @@ Each is a different way of being absent from the reference.
 
 | class | flag | where it comes from | needs |
 | --- | --- | --- | --- |
-| `novel_junction` | `--novel-junctions` | a splice junction in your GTF that the annotation does not have | GTF (**on by default**) |
-| `unannotated` | `--unannotated` | an ORF in a transcript that overlaps no reference **exon**: intergenic loci, loci inside introns, and retained introns | GTF (**on by default**) |
-| `noncoding_orf` | `--lincrna` | an ORF in a transcript the reference GTF labels lincRNA or lncRNA. It is annotated, so no other class reaches it, and it carries no annotated protein | reference GTF |
+| `novel_junction` | `--novel-junctions` | a splice junction in your GTF that the annotation does not have | your GTF (**on by default**) |
+| `unannotated` | `--unannotated` | an ORF in a transcript that overlaps no reference **exon**: intergenic loci, loci inside introns, and retained introns | your GTF (**on by default**) |
+| `noncoding_orf` | `--lincrna` | an ORF in a transcript the reference GTF labels lincRNA or lncRNA. It is annotated, so no other class reaches it, and it carries no annotated protein | nothing extra |
 | `novel_variant` | `--novel-variant` | a peptide spanning a somatic variant: substitution, in-frame indel, or the whole novel tail a frameshift creates | `--vcf` |
 | `fusion` | `--fusions FILE` | a peptide spanning a gene fusion (Arriba or STAR-Fusion). A GTF carries one chromosome per transcript, so an interchromosomal fusion cannot be written in one; a same-strand readthrough between neighbours shows up in `novel_junction` already | `--fusions` |
 
