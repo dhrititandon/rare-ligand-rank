@@ -210,10 +210,6 @@ and the reports, and tell you which ranking a candidate came from. It works
 anywhere Claude has a shell, such as Claude Code; in a chat with no shell it
 will say so rather than half-answer.
 
-The skill carries the caveats with it, so the same guardrails apply whichever
-way you run it: no immunogenicity claims, predicted ORFs are hypotheses,
-p_detect is not calibrated, and the evidence is 9mer evidence.
-
 Candidate classes
 
 Pass no class flag and you get novel_junction and novel_intergenic, plus
@@ -271,10 +267,8 @@ What a six-frame hit means, per class
 
 Every class is checked against the reference proteome first, and a hit there
 drops the peptide in every class: if the peptide is in a real annotated
-protein, it is not novel, whatever route produced it.
-
-The six-frame check is not one rule, because the same observation means
-different things:
+protein, it is not novel, whatever route produced it. However each candidate class
+is treated differently on a reference check.
 
   novel_junction, novel_intergenic
       dropped on a six-frame hit. These classes come from sequence the
@@ -308,10 +302,6 @@ different things:
       frameshift, and the six-frame search cannot see that. --drop-sixframe
       restores the blunt rule if you want it.
 
-Report the in_reference_sixframe column, and which biotypes were left out of
-the haystack, rather than implying every surviving row was absent from all
-six frames. MANIFEST.txt and novel_report.txt both record the exclusion.
-
 
 Example inputs
 
@@ -326,13 +316,6 @@ are known. Run the pipeline on it before your own data, so that a failure is
 attributable. examples/README.md lists what each file should produce, and
 selftest_variants.py checks those answers.
 
-
-That non-coding class exists because annotated non-coding genes fall through every
-other one. They are in the reference annotation, so they are neither a novel
-junction nor intergenic. They have no protein in the proteome, so the
-annotated class never tiles them. A peptide from a lincRNA ORF is
-non-canonical without the locus being novel at all, and without --noncoding
-nothing in this pipeline reaches it.
 
 Working from lincRNA counts alone
 
@@ -426,16 +409,6 @@ Three files land in --out-dir: selected_abundance.tsv, which becomes the
 abundance table, selection_stats.tsv with every transcript's group means,
 fold change and how close it came, and selection_report.txt.
 
-What this is not. With two or three samples a group there is no usable
-statistics, and this does not pretend otherwise: selection is on effect size
-and on presence/absence. A Welch t-test appears in the stats file once a group
-has three or more samples, as a sanity column only. It selects nothing, it is
-not corrected for multiple testing, and at that n it is badly underpowered. For
-calibrated differential expression run DESeq2 or limma-voom on the counts and
-feed the result in as the matrix, or hand the pipeline your own shortlist as
---tpm. A TPM ratio is also not a ratio of molecules if library composition
-shifted between the groups, which it does when a treatment moves a large
-fraction of the transcriptome, and nothing here can see that.
 
 Abundance: no ceiling by default
 
@@ -445,29 +418,6 @@ scores 1 and a 100 TPM gene ranks identically to a 5,000 TPM one. This
 pipeline defaults to --expression-cap none instead, which keeps the whole
 range and normalises by the highest TPM in your expression table, so above
 100 TPM abundance starts counting again.
-
-Pass --expression-cap 100 to reinstate the ceiling, which is what you want
-if you are comparing against earlier capped runs. The run report and the
-manifest record which was used.
-
-The denominator comes from your expression table, not from the candidate
-list. It is the highest TPM in --tpm, which is a property of that table, so
-the same gene scores the same in every run against it and two panels can be
-compared. Taking it from the scored peptides instead would make
-expression_weight a property of which candidates happened to be in the batch:
-the same gene at 50 TPM would score 0.395 in one run and 0.633 in another, and
-anyone diffing two panels would see an artefact. --expression-denominator
-fixes it to a number if you need the column to mean the same thing across
-different expression tables too, or takes p999 for the 99.9th percentile,
-which is less exposed to one outlier gene. Whichever is used is printed and
-recorded in the manifest, and in uncapped runs the constant itself is written
-into the output as an expression_denominator column, since an uncapped
-weight means nothing without the number it was divided by.
-
-How much removing the ceiling changes your ranking depends on how many genes
-clear 100 TPM. On the model's own validation set B, 8.1% of rows sat pinned at
-exactly 1.000 and spread from 0.464 to 1.000 once uncapped. For lincRNAs,
-mostly well below 100, it changes almost nothing.
 
 The two reference files you have to build or fetch
 
