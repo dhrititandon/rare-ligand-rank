@@ -143,16 +143,29 @@ def main():
             for r in csv.DictReader(fh, delimiter="\t"):
                 k = (r.get("sample_id") or r.get("patient") or "").strip()
                 act[k] = P.erap1_activity(r.get("rs30187"), r.get("rs27044"))
-        log.append(f"ERAP1 genotypes for {len(act)} patient(s): " +
-                   ", ".join(f"{k}={v:.2f}x" for k, v in sorted(act.items())))
-        keys = {(r.get(pat_c) or "").strip() for r in rows} if pat_c else set()
-        if act and not (keys & set(act)):
-            log.append("WARNING: none of the ERAP1 genotype keys match any "
-                       f"value in the candidate table's '{pat_c}' column "
-                       f"(table has {sorted(k for k in keys if k)[:5]}, "
-                       f"genotypes have {sorted(act)[:5]}). Every row will "
-                       "get the population-average 1.00x. This is the failure "
-                       "a column rename causes, and it is silent otherwise.")
+        # "patient" is deliberate: an ERAP1 allotype is a property of the
+        # person, not of a sample, and one person can contribute two samples.
+        # Naming the join column in the same line keeps that from reading as
+        # an inconsistency when the table's column is called something else.
+        if pat_c:
+            log.append(f"ERAP1 genotypes for {len(act)} patient(s), joined on "
+                       f"the '{pat_c}' column: " +
+                       ", ".join(f"{k}={v:.2f}x" for k, v in sorted(act.items())))
+            keys = {(r.get(pat_c) or "").strip() for r in rows}
+            if act and not (keys & set(act)):
+                log.append("WARNING: none of the ERAP1 genotype keys match any "
+                           f"value in the candidate table's '{pat_c}' column "
+                           f"(table has {sorted(k for k in keys if k)[:5]}, "
+                           f"genotypes have {sorted(act)[:5]}). Every row got "
+                           "the population-average 1.00x, so the ERAP1 "
+                           "allotype term did nothing. This is the failure a "
+                           "column rename causes, and it is silent otherwise.")
+        else:
+            log.append(f"WARNING: {len(act)} ERAP1 genotype(s) were supplied "
+                       "but the candidate table has no sample_id, patient, "
+                       "sample or patient_id column to join them on, so none "
+                       "of them were applied and every row got the "
+                       "population-average 1.00x.")
     else:
         log.append("no ERAP1 genotype supplied; the population-average "
                    "activity (1.00x) was applied to every row")
