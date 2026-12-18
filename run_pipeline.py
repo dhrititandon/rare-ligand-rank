@@ -397,6 +397,15 @@ def main():
                          "keep unannotated UTR extensions out of the class. "
                          "Against exons, a large pad would exclude most "
                          "intronic loci, which defeats the purpose.")
+    ap.add_argument("--require-atg", action="store_true",
+                    help="keep only de novo ORFs that begin at a methionine. "
+                         "Off by default, because a stop-to-stop ORF can be "
+                         "translated from a non-AUG start and excluding those "
+                         "would miss real ligands. On a repeat or TE "
+                         "annotation it is the single largest reduction in "
+                         "candidate count, and the most defensible one: an "
+                         "ORF with no start codon is the weakest hypothesis "
+                         "in the table.")
     ap.add_argument("--no-restrict-to-expression", action="store_true",
                     help="tile every transcript in --gtf, not only those your "
                          "abundance table names. By default the junction and "
@@ -713,6 +722,8 @@ def main():
                "--report", os.path.join(a.out_dir, "novel_report.txt")]
         if a.no_restrict_to_expression:
             cmd.append("--no-restrict-to-expression")
+        if a.require_atg:
+            cmd.append("--require-atg")
         cmd += (["--reference-check", "sixframe",
                  "--sixframe-fasta", a.sixframe_fasta]
                 if a.sixframe_fasta else ["--reference-check", "proteome"])
