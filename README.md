@@ -256,8 +256,10 @@ python run_pipeline.py \
 
 The reference CDS is rebuilt from `--genome`, the ALT allele substituted, and
 every peptide touching the change emitted. The REF allele is checked against the
-genome, so a VCF from another build is refused rather than mistranslated.
-Synonymous changes drop out by themselves at the proteome check.
+genome, so your VCF and your reference genome build must match: where they do
+not, the variant is skipped and counted rather than mistranslated, and a VCF
+from the wrong build produces nothing. Synonymous changes drop out by
+themselves at the proteome check.
 
 ### 5. Gene fusions
 
