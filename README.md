@@ -199,9 +199,8 @@ python run_pipeline.py \
 
 `--unannotated-vs exon` with `--unannotated-pad 0` is the definition you want
 for repeats and TEs: anything transcribed from somewhere the annotation does not
-call exonic, intronic copies included. `--unannotated-vs gene` is the older,
-narrower rule — no reference gene span at all — which excludes everything
-intronic. Say which one you used; they give very different numbers.
+call exonic (intronic copies included). `--unannotated-vs gene` excludes
+everything intronic.
 
 For a TE count matrix, convert to TPM first, because repeat features differ in
 length by orders of magnitude:
