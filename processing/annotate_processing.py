@@ -8,7 +8,7 @@
         --erap1 erap1_genotypes.tsv \
         --out run1/ranked_with_generation.tsv
 
-Reads the ranker's own columns (peptide, c_flank, gene, patient) and writes
+Reads the ranker's own columns (peptide, c_flank, gene, sample_id) and writes
 every generation term as a new column. It does not touch score_blindspot or
 score_presence. Rescoring lives in the ranker, which applies these columns
 before ranking rather than beside an order already fixed; see
@@ -66,7 +66,7 @@ def main():
     orf_c = pick(cols, "orf_id", "orf")
     cfl_c = pick(cols, "c_flank")
     gene_c = pick(cols, "gene", "gene_symbol", "hugo_symbol")
-    pat_c = pick(cols, "patient", "sample", "patient_id")
+    pat_c = pick(cols, "sample_id", "patient", "sample", "patient_id")
     if pep_c is None:
         sys.exit("no peptide column found")
     peps = [r[pep_c] for r in rows]
@@ -138,7 +138,7 @@ def main():
     if a.erap1:
         with open(a.erap1) as fh:
             for r in csv.DictReader(fh, delimiter="\t"):
-                k = (r.get("patient") or "").strip()
+                k = (r.get("sample_id") or r.get("patient") or "").strip()
                 act[k] = P.erap1_activity(r.get("rs30187"), r.get("rs27044"))
         log.append(f"ERAP1 genotypes for {len(act)} patient(s): " +
                    ", ".join(f"{k}={v:.2f}x" for k, v in sorted(act.items())))

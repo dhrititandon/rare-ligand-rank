@@ -11,7 +11,7 @@ The input is one TSV or CSV. Only two columns are required:
 
 Three columns are optional and change what the tool can do:
 
-    patient        any grouping label. Rows are scored per group, so each
+    sample_id      any grouping label. Rows are scored per group, so each
                    group is scored against its own alleles. Without it every
                    row is scored against the union of all alleles given,
                    which is wrong if your rows come from different people.
@@ -67,7 +67,7 @@ ALIASES = {
                 "mutant_peptide", "mt_epitope_sequence", "epitope", "mt epitope sequence"],
     "hla_allele": ["hla_allele", "hla", "allele", "alleles", "mhc", "mhc_allele",
                    "hla_alleles", "restriction"],
-    "patient": ["patient", "sample", "sample_id", "patient_id", "id", "subject", "case"],
+    "patient": ["sample_id", "patient", "sample", "patient_id", "id", "subject", "case"],
     "gene": ["gene", "gene_symbol", "genesymbol", "symbol", "hugo", "hugo_symbol"],
     "tpm": ["tpm", "fpkm", "cpm", "expression", "gene_expression", "abundance", "rpkm"],
     "n_flank": ["n_flank", "nflank", "n_terminal_flank", "upstream"],
@@ -245,9 +245,9 @@ def main():
                      f"{list(rows[0].keys())}. See the header of this script.")
     print(f"columns used: {cols}", file=sys.stderr)
     if "patient" not in cols:
-        print("NOTE: no patient/sample column. Every peptide will be scored "
+        print("NOTE: no sample_id column. Every peptide will be scored "
               "against the union of all alleles in the file. If your rows come "
-              "from different people, add a patient column.", file=sys.stderr)
+              "from different samples, add a sample_id column.", file=sys.stderr)
     if "gene" not in cols or "tpm" not in cols:
         print("NOTE: no gene+tpm pair, so the abundance term is 1 for every "
               "peptide and contributes nothing to the ranking.", file=sys.stderr)

@@ -91,13 +91,13 @@ python $PACK/run_pipeline.py \
     --tpm           tpm.tsv \
     --vcf           sample.vcf \
     --alleles       "HLA-A*02:01,HLA-B*07:02" \
-    --patient        SAMPLE_ID \
+    --sample-id      SAMPLE_ID \
     --build-sixframe \
     --known-junctions normals_junctions.tsv \
     --out-dir       run_SAMPLE_ID
 ```
 
-Run it once per sample: alleles, variants and abundances are per-patient, and
+Run it once per sample: alleles, variants and abundances are per-sample, and
 pooling them scores every peptide against every allele in the file. A VCF with
 several sample columns needs `--sample NAME`; the run refuses to guess.
 

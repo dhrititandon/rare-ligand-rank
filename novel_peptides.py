@@ -434,7 +434,7 @@ def tile_orfs(d, seq, origin, lengths, min_aa, require_atg, flank_width,
                             continue
                         nf, cf = flanks_of(prot, start, L, flank_width)
                         rows.append({
-                            "patient": patient, "peptide": pep,
+                            "sample_id": patient, "peptide": pep,
                             "hla_allele": alleles, "gene": d["gene"],
                             "orf_id": oid,
                             "origin": origin, "transcript": transcript,
@@ -576,7 +576,8 @@ def main():
                     help="residues of flanking context to record each side "
                          "(default 8, which is what MHCflurry's processing "
                          "predictor uses)")
-    ap.add_argument("--patient", default="", help="label written to every row")
+    ap.add_argument("--sample-id", "--patient", dest="patient", default="",
+                    help="label written to the sample_id column")
     ap.add_argument("--out", default="junction_candidates.tsv")
     ap.add_argument("--orf-fasta",
                     help="write the protein sequence of every de novo ORF "
@@ -766,7 +767,7 @@ def main():
                         if not spans:
                             continue
                         nf, cf = flanks_of(prot, start, L, a.flank_width)
-                        rows.append({"patient": a.patient, "peptide": pep,
+                        rows.append({"sample_id": a.patient, "peptide": pep,
                                      "hla_allele": a.alleles, "gene": d["gene"],
                                      "origin": "novel_junction",
                                      "transcript": t, "chrom": chrom,
@@ -894,7 +895,7 @@ def main():
                 gname = (r.get("gene_symbol") or "").strip()
                 if gname:
                     tpm[gname] = max(v, tpm.get(gname, 0.0))
-    fields = ["patient", "peptide", "hla_allele", "gene", "tpm", "origin",
+    fields = ["sample_id", "peptide", "hla_allele", "gene", "tpm", "origin",
               "transcript", "chrom", "junction", "strand", "frame",
               "frame_support", "biotype", "n_flank", "c_flank",
               "junction_offset_in_peptide", "orf_id",

@@ -55,8 +55,8 @@ ordinary self peptides.
       ┌──────────────────────┐               │                  │
       │ 1. GENERATE          │◀──────────────┴──────────────────┘
       │    novel junctions   │
-      │    unannotated ORFs  │   abundance table (--tpm), or a sample
-      │    lincRNA ORFs      │   matrix selected down by group (--matrix)
+      │    unannotated ORFs  │   TPM table (--tpm), or a multi-sample TPM
+      │    lincRNA ORFs      │   table selected by group (--matrix)
       │    variant peptides  │
       │    fusion peptides   │
       └──────────┬───────────┘
@@ -132,7 +132,7 @@ export MHCFLURRY_DOWNLOADS_DIR=$PWD/.mhcflurry
 ## Command examples
 
 All of them assume the activated venv. Run the pipeline once per sample:
-alleles, variants and abundances are per-patient.
+alleles, variants and abundances are per-sample.
 
 ### Start on the example dataset
 
@@ -168,7 +168,7 @@ python run_pipeline.py \
     --tpm             tpm.tsv \
     --known-junctions normals_junctions.tsv \
     --alleles         "HLA-A*02:01,HLA-B*07:02" \
-    --patient         SAMPLE_ID \
+    --sample-id       Treatment_1 \
     --build-sixframe \
     --out-dir         run_junctions
 ```
@@ -191,7 +191,7 @@ python run_pipeline.py \
     --proteome        UP000005640_9606.fasta.gz \
     --tpm             te_tpm.tsv \
     --alleles         "HLA-A*02:01,HLA-B*44:03" \
-    --patient         SAMPLE_ID \
+    --sample-id       Treatment_1 \
     --build-sixframe \
     --max-candidates  500000 \
     --out-dir         run_unannotated
@@ -222,7 +222,7 @@ python run_pipeline.py \
     --tpm             tpm.tsv \
     --noncoding-genes tpm.tsv \
     --alleles         "HLA-A*02:01" \
-    --patient         SAMPLE_ID \
+    --sample-id       Treatment_1 \
     --build-sixframe \
     --out-dir         run_lincrna
 ```
@@ -231,8 +231,7 @@ python run_pipeline.py \
 tiles only the lincRNA genes that appear in it, because tiling every lincRNA in
 GENCODE is tens of millions of peptides; `--noncoding-genes` takes a different
 list if you want one. Enabling `--lincrna` also applies the reference check to
-known peptide-coding transcripts only, by passing
-`--sixframe-exclude-biotypes lincRNA,lncRNA`.
+known peptide-coding transcripts only.
 
 ### 4. Somatic variants
 
@@ -246,7 +245,7 @@ python run_pipeline.py \
     --proteome        UP000005640_9606.fasta.gz \
     --tpm             tpm.tsv \
     --alleles         "HLA-A*02:01" \
-    --patient         SAMPLE_ID \
+    --sample-id       Treatment_1 \
     --build-sixframe \
     --out-dir         run_variants
 ```
@@ -271,7 +270,7 @@ python run_pipeline.py \
     --proteome        UP000005640_9606.fasta.gz \
     --tpm             tpm.tsv \
     --alleles         "HLA-A*02:01" \
-    --patient         SAMPLE_ID \
+    --sample-id       Treatment_1 \
     --build-sixframe \
     --out-dir         run_fusions
 ```
@@ -295,35 +294,37 @@ rankings against.
 ### 7. Treatment versus control
 
 With several samples in two groups instead of one abundance column, replace
-`--tpm` with a sample matrix and let the pipeline select transcripts first.
+`--tpm` with `--matrix`: a TSV of TPM for several samples, one row per gene or
+transcript and one column per sample, with the sample names in the header. The
+pipeline selects transcripts by group before any peptide is made.
 
 ```bash
 python run_pipeline.py \
-    --matrix            tpm_matrix.tsv \
-    --group             WT=CAL27,FADU,DET562 \
-    --group             Mut_KO=BICR78,SKN3,SCC4,CAL27_KO,DET562_KO \
-    --test              Mut_KO \
-    --reference         WT \
+    --matrix            tpm_multisample.tsv \
+    --group             Control=Control_1,Control_2,Control_3 \
+    --group             Treatment=Treatment_1,Treatment_2,Treatment_3 \
+    --test              Treatment \
+    --reference         Control \
     --selection         unique \
     --min-group-samples 2 \
-    --highlight-on      BICR78 \
-    --highlight-any     CAL27_KO,DET562_KO \
+    --highlight-on      Treatment_1 \
+    --highlight-any     Treatment_2,Treatment_3 \
     --unannotated --unannotated-vs exon --unannotated-pad 0 \
-    --gtf             GRCh38_GENCODE_rmsk_TE.gtf \
+    --gtf             assembled.gtf \
     --reference-gtf   gencode.v50.annotation.gtf.gz \
-    --genome          GRCh38.p14.genome.fa \
+    --genome          GRCh38.primary_assembly.genome.fa.gz \
     --proteome        UP000005640_9606.fasta.gz \
     --alleles         "HLA-A*02:01,HLA-B*44:03" \
-    --patient         BICR78 \
+    --sample-id       Treatment_1 \
     --build-sixframe \
-    --out-dir         run_mut_vs_wt
+    --out-dir         run_treatment_vs_control
 ```
 
 `--selection unique` keeps transcripts on in `--test` and off in `--reference`;
 `differential` keeps those higher in `--test` by `--min-log2fc`; `either` is the
 union. `--highlight-on` and `--highlight-any` mark a subset — here, transcripts
-on in BICR78 *and* in at least one KO line — without filtering it, as a
-`highlight` column on every candidate row.
+on in Treatment_1 *and* in at least one other treatment sample — without
+filtering it, as a `highlight` column on every candidate row.
 
 ## Output columns
 
@@ -338,7 +339,7 @@ logistic model alone, without the CNN.
 | column | meaning |
 | --- | --- |
 | `rank` | position in this table, 1 = top |
-| `patient` | the `--patient` label |
+| `sample_id` | the `--sample-id` label for this run |
 | `peptide` | the candidate peptide |
 | `hla_allele` | the allele this row was scored for; a peptide appears once per allele |
 | `gene` | gene symbol the peptide came from |

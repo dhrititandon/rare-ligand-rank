@@ -192,7 +192,9 @@ def main():
                          "selection step writes it.")
     ap.add_argument("--alleles", required=True,
                     help="comma-separated, MHCflurry nomenclature")
-    ap.add_argument("--patient", default="", help="label for every row")
+    ap.add_argument("--sample-id", "--patient", dest="patient", default="",
+                    help="label written to the sample_id column of every "
+                         "row. One run per sample.")
     ap.add_argument("--out-dir", default="run1",
                     help="directory for every output of this run (default "
                          "run1). Created if it does not exist.")
@@ -821,7 +823,7 @@ def main():
         n = 0
         with open(ann, "w", newline="") as fh:
             w = csv.writer(fh, delimiter="\t", lineterminator="\n")
-            w.writerow(["patient", "peptide", "hla_allele", "gene", "tpm",
+            w.writerow(["sample_id", "peptide", "hla_allele", "gene", "tpm",
                         "origin", "transcript", "n_flank", "c_flank"])
             for g in genes:
                 s = prot[g]
@@ -856,7 +858,7 @@ def main():
 
     # ---- 3. one table, one ranking run -----------------------------------
     allc = os.path.join(a.out_dir, "candidates_all.tsv")
-    fields = ["patient", "peptide", "hla_allele", "gene", "tpm", "origin",
+    fields = ["sample_id", "peptide", "hla_allele", "gene", "tpm", "origin",
               "transcript", "chrom", "junction", "strand", "frame",
               "frame_support", "biotype", "n_flank", "c_flank",
               "junction_offset_in_peptide", "orf_id",

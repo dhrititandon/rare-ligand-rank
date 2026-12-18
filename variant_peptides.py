@@ -203,7 +203,7 @@ def peptides_for_variant(d, transcript, chrom, pos, ref, alt, vid, genome,
             if len(pep) < L or set(pep) - AA:
                 continue
             rows.append({
-                "patient": patient, "peptide": pep, "hla_allele": alleles,
+                "sample_id": patient, "peptide": pep, "hla_allele": alleles,
                 "gene": d["gene"], "tpm": "", "origin": "novel_variant",
                 "transcript": transcript, "chrom": chrom,
                 "junction": f"{chrom}:{pos}{ref}>{alt}",
@@ -261,7 +261,7 @@ def main():
                          "frameshift.")
     ap.add_argument("--lengths", default="9")
     ap.add_argument("--alleles", default="")
-    ap.add_argument("--patient", default="",
+    ap.add_argument("--sample-id", "--patient", dest="patient", default="",
                     help="label written to every row (default: the sample "
                          "name from the VCF)")
     ap.add_argument("--expression",
@@ -388,7 +388,7 @@ def main():
                 if g:
                     tpm[g] = max(v, tpm.get(g, 0.0))
 
-    fields = ["patient", "peptide", "hla_allele", "gene", "tpm", "origin",
+    fields = ["sample_id", "peptide", "hla_allele", "gene", "tpm", "origin",
               "transcript", "chrom", "junction", "strand", "frame",
               "frame_support", "biotype", "n_flank", "c_flank",
               "junction_offset_in_peptide", "orf_id",

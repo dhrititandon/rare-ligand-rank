@@ -122,8 +122,8 @@ def main():
         check("output tables use unix line endings, so awk and cut can "
               "filter on the last column",
               b"\r" not in open(vout, "rb").read())
-        check("the patient label reaches every row",
-              rows and all(x["patient"] == "TEST" for x in rows))
+        check("the sample_id label reaches every row",
+              rows and all(x["sample_id"] == "TEST" for x in rows))
 
         syn = [x for x in rows if "1036" in x["junction"]]
         check("the synonymous variant contributes nothing, because every "

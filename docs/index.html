@@ -224,13 +224,13 @@ and needs no network.</p>
     --proteome        UP000005640_9606.fasta.gz \
     --tpm             tpm.tsv \
     --alleles         "HLA-A*02:01,HLA-B*07:02" \
-    --patient         SAMPLE_ID \
+    --sample-id       SAMPLE_ID \
     --build-sixframe \
     --known-junctions normals_junctions.tsv \
     --noncoding \
     --out-dir         run_SAMPLE_ID</code></pre>
 
-<p>Run it once per sample. Alleles and abundances are per-patient, and pooling
+<p>Run it once per sample. Alleles and abundances are per-sample, and pooling
 samples scores every peptide against every allele in the file.</p>
 
 <h3>Selecting transcripts by group</h3>

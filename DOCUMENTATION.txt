@@ -375,10 +375,10 @@ TSV or CSV, with a header. Two columns are required:
 
 The rest are optional and change what the tool can do:
 
-  patient
+  sample_id
       effect if present: rows are grouped by it and each group is scored
       against its own alleles. Supply this if your rows come from more
-      than one person — without it every peptide is scored against the
+      than one sample — without it every peptide is scored against the
       union of every allele in the file, which inflates binding for
       peptides whose real restricting allele belongs to someone else.
 
@@ -428,7 +428,7 @@ as partial. That is why both flanks are required.
 
 Column names are matched case-insensitively, and common spellings work:
 sequence / mut_peptide / mt_epitope_sequence for peptide, hla / allele
-/ mhc for the allele, sample / patient_id for patient, gene_symbol /
+/ mhc for the allele, sample / patient / patient_id for sample_id, gene_symbol /
 hugo_symbol for gene, fpkm / cpm / expression for tpm. Every other
 column in your file is carried through to the output unchanged, so you can keep
 your own identifiers alongside the scores.
@@ -554,7 +554,7 @@ python run_pipeline.py ... --processing-terms \
       --signal-threshold moves its cutoff from the default 0.9.
 
   --erap1
-      what it adds: per-patient ERAP1 genotype. Without it the population
+      what it adds: per-sample ERAP1 genotype. Without it the population
       average is used.
 
   --proteasmm
