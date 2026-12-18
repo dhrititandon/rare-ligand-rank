@@ -1,10 +1,7 @@
-# Signal peptides without a licence
+# Signal peptide prediction
 
-SignalP needs an academic licence and a manual download, and so does Phobius.
-DeepSig is genuinely free (GPLv3) but pins Python 3.8 and TensorFlow 2.2, which
-no longer install. So this is a model fitted here on UniProt's own human
-signal-peptide annotations: no licence, no registration, nothing for you to
-download.
+A model fitted on UniProt's own human signal-peptide annotations, bundled with
+the pipeline: no licence, no registration, nothing to download.
 
 ```bash
 python sp_predict.py --fasta your_orfs.fasta --out sp_predictions.txt --models .
@@ -55,9 +52,8 @@ genuine signal peptide sitting just under the line.
 ## What it gets wrong, and the number that does not transfer
 
 **About 70% of false positives are transmembrane proteins.** Their N-terminal
-hydrophobic helix looks like a signal peptide's h-region. This is the same
-confusion SignalP has and the one Phobius was built to fix; this model does not
-fix it. A positive call on a protein that also has an N-terminal TM helix
+hydrophobic helix looks like a signal peptide's h-region. This model does not
+resolve that ambiguity. A positive call on a protein that also has an N-terminal TM helix
 should be read as unresolved, not as a signal peptide.
 
 **Do not trust the 0.985 on short proteins.** It is measured on short proteins

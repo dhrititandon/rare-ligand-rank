@@ -940,11 +940,10 @@ def main():
                      "--threshold", str(a.signal_threshold)], check=True)
                 a.signalp = sp_out
                 a.orf_proteins = fa
-                log("  signal peptides on the de novo ORFs predicted with the "
-                    "bundled licence-free model, not SignalP 6.0. See "
-                    "processing/signalp_free/README.md for what it gets "
-                    "wrong; pass --signalp to use real SignalP output "
-                    "instead, or --no-signal-prediction to skip.")
+                log("  signal peptides on the de novo ORFs predicted with "
+                    "the bundled model. See processing/signalp_free/README.md "
+                    "for what it gets wrong; pass --signalp to use SignalP "
+                    "6.0 output instead, or --no-signal-prediction to skip.")
         ann = os.path.join(a.out_dir, "candidates_with_generation.tsv")
         pcmd = [sys.executable,
                 os.path.join(HERE, "processing", "annotate_processing.py"),

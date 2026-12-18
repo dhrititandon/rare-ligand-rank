@@ -296,9 +296,8 @@ partly just the better predictor. The difference is a tendency, and a high
 The same paper finds proteasomes unlikely to generate ligands ending in lysine.
 Never penalise a charged C-terminus on processing grounds.
 
-Signal peptides on de novo ORFs come from a bundled licence-free model, not
-SignalP 6.0, because SignalP needs an academic licence the user cannot pass on.
-Say which one produced a call. Never quote its accuracy on short proteins as
+Signal peptides on de novo ORFs come from the bundled model, unless the user
+passes `--signalp` with SignalP 6.0 output. Say which one produced a call. Never quote its accuracy on short proteins as
 accuracy on lincRNA microproteins: it was measured on curated UniProt entries
 enriched for secreted proteins.
 

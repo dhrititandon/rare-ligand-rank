@@ -62,19 +62,14 @@ What that does and does not affect:
   wrapper cannot license code it does not own, so it does not answer the
   question.
 
-## What was deliberately avoided, and why
+## What is used in place of the usual tools
 
-These are the tools a pipeline like this normally depends on. Each one would
-have put an academic licence or a manual download between you and a run, so
-none of them is used.
+These are the tools a pipeline like this normally depends on, and what stands
+in for each.
 
-- **SignalP 6.0** and **Phobius**. The downloadable SignalP has been
-  commercialised and requires accepting licence conditions before the download
-  link appears; it cannot be passed on inside a tool. Replaced by the model in
-  `processing/signalp_free/`, fitted here on UniProt annotations. Real SignalP
-  output is still a drop-in via `--signalp` if you have a licence.
-- **DeepSig**, the GPLv3 alternative, pins Python 3.8 and TensorFlow 2.2 and no
-  longer installs.
+- **SignalP 6.0**, **Phobius** and **DeepSig**. Signal peptides are called by
+  the bundled model in `processing/signalp_free/`, fitted on UniProt
+  annotations. SignalP 6.0 output is a drop-in replacement via `--signalp`.
 - **NetChop 3.1**, DTU. Not used and not needed. Its 20S and C-term networks
   differ in both proteasome form and training data, so their difference
   confounds the two; the ProteaSMM pair is digest-trained throughout and beats
@@ -129,11 +124,8 @@ bundled; you supply your own NetCleave checkout with `--netcleave-repo`.
 
 ### Signal-peptide model — `processing/signalp_free/`
 
-Fitted here on UniProt's own human signal-peptide annotations, because
-SignalP 6.0 and Phobius both require an academic licence that cannot be passed
-on with a tool, and DeepSig pins a Python and TensorFlow that no longer
-install. Emits SignalP 6.0's output format so real SignalP output is a
-drop-in replacement.
+Fitted on UniProt's own human signal-peptide annotations. Emits SignalP 6.0's
+output format, so SignalP 6.0 output is a drop-in replacement.
 
 - Training annotations come from UniProt, CC BY 4.0.
 - Performance figures and their limits are in

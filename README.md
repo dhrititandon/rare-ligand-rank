@@ -101,7 +101,7 @@ ordinary self peptides.
 | Network | needed **once**, for pip and a ~200 MB MHCflurry model download. On a cluster run `setup.sh` on a login node, not inside a batch job. |
 | Disk | about 6 GB for the virtual environment and 200 MB for the models, both inside the clone. |
 | Memory | 4 GB for the example data; 32–48 GB for a human run with `--build-sixframe` or a TE annotation. |
-| Optional | NetCleave (your own checkout, `--netcleave-repo`) and SignalP 6.0 (`--signalp`). Neither is bundled; without them the run still completes, with those columns blank. |
+| Optional | NetCleave (your own checkout, `--netcleave-repo`) and SignalP 6.0 (`--signalp`). Neither is bundled. Without NetCleave that column is blank; without SignalP the bundled signal-peptide model is used. |
 
 ### Setup
 

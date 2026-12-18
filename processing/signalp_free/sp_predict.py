@@ -1,10 +1,8 @@
 #!/usr/bin/env python3
-"""Licence-free signal-peptide prediction for ORFs that are not in UniProt.
+"""Signal-peptide prediction for ORFs that are not in UniProt.
 
-SignalP and Phobius both need an academic licence and a manual download.
-DeepSig is GPLv3 but pins Python 3.8 and TensorFlow 2.2, which no longer
-installs. This is a model fitted here, on UniProt's own human signal-peptide
-annotations, so it needs no licence and no download.
+A model fitted on UniProt's own human signal-peptide annotations, bundled with
+the pipeline: no licence and no download.
 
     python sp_predict.py --fasta orfs.fasta --out sp_predictions.txt [--threshold 0.9]
 
@@ -105,7 +103,7 @@ def main():
     ccoef,cinter=C["coef"][0],C["intercept"][0]
     n=npos=nshort=0
     with open(a.out,"w") as out:
-        out.write("# sp_predict.py (licence-free, fitted on UniProt human "
+        out.write("# sp_predict.py (fitted on UniProt human "
                   f"signal peptides); threshold {a.threshold}\n")
         out.write("# ID\tPrediction\tOTHER\tSP(Sec/SPI)\tCS Position\n")
         for name,s in read_fasta(a.fasta):
