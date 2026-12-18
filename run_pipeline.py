@@ -242,16 +242,16 @@ def main():
                          "your file covers; if that is low, this is wrong.")
     ap.add_argument("--sixframe-exclude-biotypes", default="",
                     help="transcript biotypes to leave OUT of the six-frame "
-                         "haystack. Set automatically to the non-coding "
+                         "search set. Set automatically to the non-coding "
                          "biotypes in play when --noncoding or --lincrna is "
                          "given, because an ORF peptide from an annotated "
                          "lincRNA is in a frame of that same transcript by "
-                         "construction: with it in the haystack the check can "
+                         "construction: with it in the search set the check can "
                          "only say yes. Give a value here to override, or "
                          "--sixframe-include-noncoding to switch it off.")
     ap.add_argument("--sixframe-include-noncoding", action="store_true",
                     help="keep non-coding transcripts in the six-frame "
-                         "haystack even with --noncoding. Hits are then "
+                         "search set even with --noncoding. Hits are then "
                          "recorded in in_reference_sixframe instead of "
                          "dropping the row, because they say nothing.")
     ap.add_argument("--known-junctions",
@@ -710,7 +710,7 @@ def main():
             cmd.append("--no-unannotated")
         if not do_junction:
             cmd.append("--no-junction")
-        # Leave the non-coding transcripts out of the haystack, so that a
+        # Leave the non-coding transcripts out of the search, so that a
         # six-frame hit on a non-coding ORF peptide means it is in a frame of
         # some OTHER reference transcript, rather than of the lincRNA it came
         # from.
@@ -720,7 +720,7 @@ def main():
                                 or NONCODING_BIOTYPES_DEFAULT)
         if excl and a.sixframe_fasta:
             cmd += ["--sixframe-exclude-biotypes", excl]
-            log(f"  the six-frame haystack will leave out: {excl}")
+            log(f"  the six-frame search will leave out: {excl}")
         elif excl:
             log("  --sixframe-exclude-biotypes has nothing to act on without "
                 "a six-frame check")
@@ -1036,7 +1036,7 @@ def main():
                          + (f" and in at least one of {a.highlight_any}"
                             if a.highlight_any else "") + "\n")
         fh.write(f"  alleles: {a.alleles}\n  lengths: {a.lengths}\n")
-        fh.write(f"  biotypes left out of the six-frame haystack: "
+        fh.write(f"  biotypes left out of the six-frame search: "
                  f"{excl_used or '(none)'}\n")
         fh.write(f"  binding term: {a.binding_term}\n")
         fh.write(f"  abundance cap: {a.expression_cap}\n")

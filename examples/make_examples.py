@@ -85,7 +85,7 @@ def main():
     # ---- lincRNA: an ORF with no annotated protein -----------------------
     # One 9mer of this ORF is planted from frame +3 of DEMO1's transcript: a
     # frame nothing translates in vivo, and absent from the proteome. It is
-    # the test that excluding lincRNA transcripts from the six-frame haystack
+    # the test that excluding lincRNA transcripts from the six-frame search
     # does not switch the check off: that peptide must still be dropped,
     # because its hit is in a CODING transcript.
     f3 = np_.translate(demo1_cds[2:])

@@ -342,7 +342,7 @@ State these when reporting results. Each one has bitten this pipeline.
    frame of the reference CDS, so an unqualified search can only ever say
    yes.
 
-   For the non-coding class the fix is to narrow the haystack rather than to
+   For the non-coding class the fix is to narrow what is searched rather than to
    excuse the class: `--noncoding` and `--lincrna` automatically pass
    `--sixframe-exclude-biotypes`, leaving transcripts of those biotypes out
    of the six-frame translation. A hit then means the peptide is in a frame

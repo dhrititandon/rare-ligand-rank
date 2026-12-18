@@ -520,13 +520,13 @@ def main():
                          "only ones you can rank anyway.")
     ap.add_argument("--sixframe-exclude-biotypes", default="",
                     help="comma-separated transcript biotypes to leave OUT of "
-                         "the six-frame haystack, e.g. lincRNA,lncRNA. The "
+                         "the six-frame search, e.g. lincRNA,lncRNA. The "
                          "transcript ids are resolved from --reference-gtf, "
                          "and GENCODE-style headers are matched on their "
                          "biotype field as well. Use it with --noncoding: an "
                          "ORF peptide from an annotated lincRNA is in a frame "
                          "of that same lincRNA transcript by construction, so "
-                         "with those transcripts in the haystack the check "
+                         "with those transcripts in the search set the check "
                          "can only say yes. Leave them out and a hit means "
                          "what it should: the peptide is in a frame of some "
                          "OTHER reference transcript, and the non-coding row "
@@ -835,7 +835,7 @@ def main():
                         skip_ids.add(t)
                         skip_ids.add(t.split(".")[0])
                 log(f"  leaving {len(skip_ids) // 2 or len(skip_ids):,} "
-                    f"{'/'.join(excl)} transcripts out of the haystack")
+                    f"{'/'.join(excl)} transcripts out of the search")
             sixframe = sixframe_hits(remaining, a.sixframe_fasta,
                                      skip_ids=skip_ids, skip_biotypes=excl)
             log(f"  {len(sixframe):,} more found in a six-frame translation")
@@ -856,7 +856,7 @@ def main():
         # row is kept. Pass --drop-sixframe for the old behaviour.
         drop_sixframe_for = {"novel_junction", "unannotated"}
         if a.sixframe_exclude_biotypes.strip():
-            # The haystack no longer contains the transcripts this class came
+            # The search set no longer contains the transcripts this class came
             # from, so a hit is now evidence rather than a tautology, and the
             # row is dropped like any other.
             drop_sixframe_for.add("noncoding_orf")
@@ -946,7 +946,7 @@ def main():
             fh.write(f"dropped as present in the reference: {len(dropped):,}\n")
             fh.write(f"surviving: {len(rows):,}\n")
             fh.write(f"reference check: {a.reference_check}\n")
-            fh.write(f"biotypes left out of the six-frame haystack: "
+            fh.write(f"biotypes left out of the six-frame search: "
                      f"{a.sixframe_exclude_biotypes or '(none)'}\n")
             fh.write(f"kept with in_reference_sixframe=yes: "
                      f"{sum(1 for r in rows if r.get('in_reference_sixframe')):,}"
@@ -976,8 +976,8 @@ def grep_hits(peps, fasta, protein=True):
         return _grep(peps, flat, td)
 
 
-def _grep(peps, haystack_file, td):
-    """Which of `peps` occur anywhere in the haystack. -> set
+def _grep(peps, search_file, td):
+    """Which of `peps` occur anywhere in the search set. -> set
 
     `grep -o` reports NON-overlapping matches: having matched one needle it
     resumes scanning after it, so a second needle overlapping the first is
@@ -997,7 +997,7 @@ def _grep(peps, haystack_file, td):
         while remaining:
             with open(pat, "w") as fh:
                 fh.write("\n".join(remaining) + "\n")
-            r = subprocess.run(["grep", "-o", "-F", "-f", pat, haystack_file],
+            r = subprocess.run(["grep", "-o", "-F", "-f", pat, search_file],
                                capture_output=True, text=True)
             found = {l for l in r.stdout.split("\n") if l} & set(remaining)
             if not found:
@@ -1006,7 +1006,7 @@ def _grep(peps, haystack_file, td):
             remaining = [p for p in remaining if p not in found]
         return hits
     hits = set()
-    with open(haystack_file) as fh:
+    with open(search_file) as fh:
         for line in fh:
             for p in peps:
                 if p in line:
@@ -1017,7 +1017,7 @@ def _grep(peps, haystack_file, td):
 def sixframe_hits(peps, nt_fasta, skip_ids=(), skip_biotypes=()):
     """Translate a nucleotide FASTA in all six frames and search it.
 
-    skip_ids      transcript ids to leave out of the haystack, matched on the
+    skip_ids      transcript ids to leave out of the search, matched on the
                   first whitespace- or pipe-separated token of the header,
                   with and without an Ensembl version suffix.
     skip_biotypes biotypes to leave out, matched against the pipe-separated
@@ -1028,7 +1028,7 @@ def sixframe_hits(peps, nt_fasta, skip_ids=(), skip_biotypes=()):
     Leaving transcripts out is how the check stays meaningful for a class
     whose own source transcripts are in the reference: a lincRNA ORF peptide
     is in a frame of its own lincRNA transcript by construction, so with those
-    transcripts in the haystack the search can only ever say yes.
+    transcripts in the search set the search can only ever say yes.
     """
     if not peps:
         return set()
@@ -1068,12 +1068,12 @@ def sixframe_hits(peps, nt_fasta, skip_ids=(), skip_biotypes=()):
             emit("".join(buf).upper(), header)
         print(f"  translated {n:,} sequences in six frames", file=sys.stderr)
         if left_out:
-            print(f"  left {left_out:,} transcripts out of the haystack: "
+            print(f"  left {left_out:,} transcripts out of the search: "
                   f"their biotype is one the non-coding class comes from, so "
                   f"a hit in them would say nothing", file=sys.stderr)
         elif skip_ids or skip_biotypes:
             print(f"  WARNING: asked to leave non-coding transcripts out of "
-                  f"the six-frame haystack, but none of the "
+                  f"the six-frame search, but none of the "
                   f"{n:,} records matched. Either this FASTA has none, or "
                   f"its headers do not carry ids the reference GTF knows. "
                   f"The check is then still self-fulfilling for the "

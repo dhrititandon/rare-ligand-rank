@@ -189,7 +189,7 @@ is treated differently on a reference check.
   noncoding_orf
       --noncoding and --lincrna automatically pass --sixframe-exclude-biotypes, 
       which leaves transcripts of those biotypes out of the six-frame translation. 
-      What remains in the haystack is the coding reference, and a hit there is
+      What remains to be searched is the coding reference, and a hit there is
       real evidence: the peptide exists in a frame of some other transcript,
       and the row is dropped like any other.
 
@@ -206,7 +206,7 @@ is treated differently on a reference check.
 
   novel_variant, fusion
       kept, with in_reference_sixframe = yes recorded on the row. These come
-      from coding transcripts, which cannot be left out of the haystack
+      from coding transcripts, which cannot be left out of the search
       without gutting the check for every other class. A frameshift tail is
       literally the shifted frame of the reference CDS, so it is found every
       time; what makes it novel is that no normal cell carries the

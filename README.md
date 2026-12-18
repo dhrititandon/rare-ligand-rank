@@ -227,15 +227,12 @@ python run_pipeline.py \
     --out-dir         run_lincrna
 ```
 
-The class is restricted to the genes in `--tpm` unless `--noncoding-genes` says
-otherwise, because tiling every lincRNA in GENCODE is tens of millions of
-peptides. Enabling `--lincrna` also applies the reference check to known
-peptide-coding transcripts only, by passing
-`--sixframe-exclude-biotypes lincRNA,lncRNA` for you. Without that, an ORF
-peptide from a lincRNA is in a frame of that same transcript by construction,
-so the check could only ever say yes. `--sixframe-include-noncoding` keeps them
-in the haystack, in which case a hit is recorded in `in_reference_sixframe`
-rather than dropping the row.
+`--tpm` is your ordinary expression table, not a lincRNA-only one. The class
+tiles only the lincRNA genes that appear in it, because tiling every lincRNA in
+GENCODE is tens of millions of peptides; `--noncoding-genes` takes a different
+list if you want one. Enabling `--lincrna` also applies the reference check to
+known peptide-coding transcripts only, by passing
+`--sixframe-exclude-biotypes lincRNA,lncRNA`.
 
 ### 4. Somatic variants
 
