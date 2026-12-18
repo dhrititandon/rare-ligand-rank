@@ -119,6 +119,9 @@ def main():
                   for x in subs if x["junction_offset_in_peptide"] != ""))
         check("no missense peptide is in the reference protein",
               all(x["peptide"] not in demo1 for x in subs))
+        check("output tables use unix line endings, so awk and cut can "
+              "filter on the last column",
+              b"\r" not in open(vout, "rb").read())
         check("the patient label reaches every row",
               rows and all(x["patient"] == "TEST" for x in rows))
 

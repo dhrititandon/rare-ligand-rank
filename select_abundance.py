@@ -330,7 +330,7 @@ def main():
             f"Write --stats to see how close each transcript came.")
 
     with open(a.out, "w", newline="") as fh:
-        w = csv.writer(fh, delimiter="\t")
+        w = csv.writer(fh, delimiter="\t", lineterminator="\n")
         w.writerow(["gene_symbol", "tpm", "selection", "log2fc",
                     "highlight"])
         for key, tm, sel, lfc, hl in out_rows:
@@ -346,7 +346,7 @@ def main():
                     keys.add(k); order.append(k)
         with open(a.stats, "w", newline="") as fh:
             w = csv.DictWriter(fh, delimiter="\t", fieldnames=order,
-                               extrasaction="ignore")
+                               extrasaction="ignore", lineterminator="\n")
             w.writeheader()
             for r in stats:
                 w.writerow(r)

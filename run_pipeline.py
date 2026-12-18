@@ -802,7 +802,7 @@ def main():
         ann = os.path.join(a.out_dir, "candidates_annotated.tsv")
         n = 0
         with open(ann, "w", newline="") as fh:
-            w = csv.writer(fh, delimiter="\t")
+            w = csv.writer(fh, delimiter="\t", lineterminator="\n")
             w.writerow(["patient", "peptide", "hla_allele", "gene", "tpm",
                         "origin", "transcript", "n_flank", "c_flank"])
             for g in genes:
@@ -848,7 +848,7 @@ def main():
     total, perclass, dropped = 0, {}, {}
     with open(allc, "w", newline="") as fh:
         w = csv.DictWriter(fh, delimiter="\t", fieldnames=fields,
-                           extrasaction="ignore")
+                           extrasaction="ignore", lineterminator="\n")
         w.writeheader()
         for p in parts:
             for r in csv.DictReader(open(p), delimiter="\t"):

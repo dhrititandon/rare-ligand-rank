@@ -218,7 +218,7 @@ def main():
                          else r_ / denom * 1e6)
 
     with open(a.out, "w", newline="") as fh:
-        w = csv.writer(fh, delimiter="\t")
+        w = csv.writer(fh, delimiter="\t", lineterminator="\n")
         w.writerow([idcol] + samples)
         for k, _v in usable:
             w.writerow([k] + [f"{tpm[k][s]:.4f}" for s in samples])

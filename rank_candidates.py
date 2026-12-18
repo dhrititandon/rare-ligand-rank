@@ -514,7 +514,7 @@ def main():
             def write(path, subset):
                 with open(path, "w", newline="") as fh:
                     w = csv.DictWriter(fh, delimiter="\t", fieldnames=fields,
-                                       extrasaction="ignore")
+                                       extrasaction="ignore", lineterminator="\n")
                     w.writeheader()
                     for i, r in enumerate(subset, 1):
                         w.writerow({"rank": i, **r})

@@ -890,7 +890,8 @@ def main():
               "junction_offset_in_peptide", "orf_id",
               "in_reference_sixframe"]
     with open(a.out, "w", newline="") as fh:
-        w = csv.DictWriter(fh, delimiter="\t", fieldnames=fields, extrasaction="ignore")
+        w = csv.DictWriter(fh, delimiter="\t", fieldnames=fields,
+                           extrasaction="ignore", lineterminator="\n")
         w.writeheader()
         for r in rows:
             # Transcript first, then gene. A TE or de novo table is keyed by

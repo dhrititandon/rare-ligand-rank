@@ -303,7 +303,7 @@ def main():
               "in_reference_sixframe"]
     with open(a.out, "w", newline="") as fh:
         w = csv.DictWriter(fh, delimiter="\t", fieldnames=fields,
-                           extrasaction="ignore")
+                           extrasaction="ignore", lineterminator="\n")
         w.writeheader()
         for r in rows:
             # A fusion has two partners and so two abundances. The higher one
