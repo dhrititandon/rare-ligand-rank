@@ -165,18 +165,17 @@ redistributed here. Apache-2.0.
 logistic regression and the sequence CNN. `tool/data/detectability_train.tsv`
 is the training table they were fitted on.
 
-Making the repository public publishes the weights and the 3,463 training
-peptides along with the code. Whether that is appropriate depends on the terms
-of the peptidome datasets the training table was assembled from, and on
-whether you want the weights out before your own paper. The performance
-figures are already withheld from the model JSONs, which is not the same as
-the weights being withheld. A private repository defers the question rather
-than answering it.
+The repository is public, so the weights and the 3,463 training peptides are
+published along with the code. The performance figures are withheld from the
+model JSONs, which is not the same as the weights being withheld. Anyone
+redistributing the training table is bound by the terms of the peptidome
+datasets it was assembled from.
 
 ## Licence
 
-The repository has no LICENSE file. Until it does, the default applies:
-nobody who clones it has permission to use, modify or redistribute it,
-whatever the README says. `CITATION.cff` records the author and the
-repository URL and deliberately names no licence, because that choice is not
-made yet.
+The repository has no LICENSE file. A public repository without one is still
+all rights reserved: anyone may view and fork it on GitHub, but nobody has
+permission to use, modify or redistribute it, whatever this README says.
+`CITATION.cff` records the author and the repository URL and names no licence,
+because that choice has not been made yet. Adding a LICENSE file is the one
+step that makes the code usable by the people who can now see it.
