@@ -442,7 +442,7 @@ run the pipeline and give it the path.
 
 ## More
 
-**[DOCUMENTATION.txt](DOCUMENTATION.txt)** — the full flag reference, what each
-output file contains, and the caveats that change how a ranking should be read.
-**[THIRD_PARTY.md](THIRD_PARTY.md)** — third-party models, their licences and
-how to cite them.
+`python run_pipeline.py --help` prints the full flag reference, and every run
+writes `run_report.txt` and `MANIFEST.txt` describing what it did and what it
+dropped. **[THIRD_PARTY.md](THIRD_PARTY.md)** lists the third-party models,
+their licences and how to cite them.
