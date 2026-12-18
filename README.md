@@ -323,8 +323,9 @@ python run_pipeline.py \
 `--selection unique` keeps transcripts on in `--test` and off in `--reference`;
 `differential` keeps those higher in `--test` by `--min-log2fc`; `either` is the
 union. `--highlight-on` and `--highlight-any` mark a subset — here, transcripts
-on in Treatment_1 *and* in at least one other treatment sample — without
-filtering it, as a `highlight` column on every candidate row.
+on in Treatment_1 and in at least one other treatment sample — useful for
+mutant and knockout genomic contexts. The mark does not filter: it arrives as
+a `highlight` column on every candidate row.
 
 ## Output columns
 
