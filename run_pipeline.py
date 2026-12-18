@@ -397,6 +397,15 @@ def main():
                          "keep unannotated UTR extensions out of the class. "
                          "Against exons, a large pad would exclude most "
                          "intronic loci, which defeats the purpose.")
+    ap.add_argument("--no-restrict-to-expression", action="store_true",
+                    help="tile every transcript in --gtf, not only those your "
+                         "abundance table names. By default the junction and "
+                         "unannotated classes are restricted to the "
+                         "identifiers in --tpm, or to the transcripts the "
+                         "group selection chose when --matrix is used, "
+                         "because on a repeat or TE annotation tiling the "
+                         "whole GTF is millions of ORFs and exhausts memory "
+                         "before the scoring step.")
     ap.add_argument("--min-orf-aa", type=int, default=20,
                     help="shortest de novo ORF, in amino acids, that the "
                          "unannotated and non-coding classes will tile "
@@ -702,6 +711,8 @@ def main():
                "--out", nov,
                "--orf-fasta", orf_fa,
                "--report", os.path.join(a.out_dir, "novel_report.txt")]
+        if a.no_restrict_to_expression:
+            cmd.append("--no-restrict-to-expression")
         cmd += (["--reference-check", "sixframe",
                  "--sixframe-fasta", a.sixframe_fasta]
                 if a.sixframe_fasta else ["--reference-check", "proteome"])

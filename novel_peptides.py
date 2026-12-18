@@ -486,7 +486,15 @@ def main():
                     help="HLA alleles to write into the output, comma-separated")
     ap.add_argument("--expression",
                     help="optional TSV with gene_symbol and tpm, to carry "
-                         "abundance into the ranking step")
+                         "abundance into the ranking step. It also restricts "
+                         "the junction and unannotated classes to the "
+                         "identifiers it names; see "
+                         "--no-restrict-to-expression.")
+    ap.add_argument("--no-restrict-to-expression", action="store_true",
+                    help="tile every transcript in the GTF, not only those "
+                         "named in --expression. On a repeat or TE annotation "
+                         "that is millions of ORFs and will exhaust memory "
+                         "long before the scoring step.")
     ap.add_argument("--in-frame-only", action="store_true",
                     help="keep only junction peptides whose reading frame "
                          "agrees with the reference CDS of the same gene. "
@@ -665,6 +673,39 @@ def main():
             log(f"  {len(drop):,} of them also carry novel junctions and are "
                 f"reported as unannotated only")
 
+    # The abundance table is the list of loci this run is actually about.
+    # Without this the junction and unannotated classes tile every locus in
+    # the GTF and only attach abundance afterwards, which on a repeat or TE
+    # annotation means millions of ORFs tiled to find a few hundred: the run
+    # exhausts memory before it reaches the scoring step. Restricting here is
+    # also what makes a group contrast mean anything, since the selected
+    # transcripts are the ones the contrast picked.
+    if a.expression and not a.no_restrict_to_expression and (novel or
+                                                             intergenic):
+        keys = expression_keys(a.expression)
+        if not keys:
+            log("  WARNING: no identifiers could be read from --expression, "
+                "so the GTF classes are not restricted to it")
+        else:
+            def wanted(t_):
+                return t_ in keys or mine[t_]["gene"] in keys
+            n_j, n_i = len(novel), len(intergenic)
+            novel = {t_: v for t_, v in novel.items() if wanted(t_)}
+            intergenic = [t_ for t_ in intergenic if wanted(t_)]
+            log(f"restricted to the {len(keys):,} identifiers in "
+                f"--expression: {len(novel):,} of {n_j:,} junction "
+                f"transcripts and {len(intergenic):,} of {n_i:,} unannotated "
+                f"transcripts remain")
+            if (n_j or n_i) and not novel and not intergenic:
+                sys.exit(
+                    "the abundance table and the GTF share no identifiers, so "
+                    "restricting to it left nothing to tile. The table is "
+                    f"keyed on values like {sorted(keys)[:3]} and the GTF's "
+                    f"transcripts are named like "
+                    f"{sorted(list(mine))[:3]}. Fix the key column, or pass "
+                    "--no-restrict-to-expression to tile the whole GTF, which "
+                    "on a repeat annotation needs far more memory.")
+
     noncoding = []
     if a.noncoding:
         want = {b.strip().lower() for b in a.noncoding_biotypes.split(",")
@@ -706,6 +747,14 @@ def main():
     if not novel and not intergenic and not noncoding:
         sys.exit("no novel junctions, unannotated transcripts or non-coding "
                  "transcripts — nothing to do")
+
+    n_tile = len(novel) + len(intergenic) + len(noncoding)
+    if n_tile > 50000:
+        log(f"  WARNING: {n_tile:,} transcripts will be tiled. ORFs are held "
+            f"in memory until the reference check, so this needs roughly "
+            f"{max(4, n_tile // 2000)} GB and may be killed on a smaller "
+            f"allocation. If most of these are repeat loci, restrict the "
+            f"abundance table to the loci you are actually asking about.")
 
     chroms = ({mine[t]["chrom"] for t in novel}
               | {mine[t]["chrom"] for t in intergenic}
@@ -975,6 +1024,35 @@ def grep_hits(peps, fasta, protein=True):
             if buf:
                 out.write("".join(buf).upper() + "\n")
         return _grep(peps, flat, td)
+
+
+def expression_keys(path):
+    """Every identifier named in an abundance table. -> set of str
+
+    The table's key column is written by select_abundance.py as
+    gene_symbol, but for a TE or repeat matrix the value in it is a
+    transcript id, not a gene symbol. Both are returned, so a caller can
+    match a GTF transcript id or its gene against the same set.
+    """
+    keys = set()
+    try:
+        with opener(path) as fh:
+            rdr = csv.DictReader(fh, delimiter="\t")
+            cands = [c for c in (rdr.fieldnames or [])
+                     if c and c.strip().lower() in
+                     ("gene_symbol", "gene", "gene_name", "gene_id",
+                      "symbol", "transcript", "transcript_id", "feature",
+                      "name", "id")]
+            for r in rdr:
+                for c in cands:
+                    v = (r.get(c) or "").strip()
+                    if v:
+                        keys.add(v)
+    except OSError:
+        return set()
+    keys.discard("gene_symbol")
+    keys.discard("gene")
+    return keys
 
 
 def _grep(peps, search_file, td):
