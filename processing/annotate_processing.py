@@ -48,7 +48,10 @@ def main():
                     "inside its ORF; without it an ORF with a predicted "
                     "signal peptide still cannot be classified and stays "
                     "mature.")
-    ap.add_argument("--erap1", help="TSV: patient, rs30187, rs27044")
+    ap.add_argument("--erap1", help="TSV: sample_id (or patient), rs30187, "
+                    "rs27044. ERAP1 allotype is a property of the person, so "
+                    "the key must be whatever identifies the person in the "
+                    "candidate table.")
     ap.add_argument("--proteasmm", help="ProteaSMM matrices JSON "
                     "(data/proteasmm.json). Gives the matched constitutive / "
                     "immunoproteasome pair from in-vitro digest data. This is "
@@ -142,6 +145,14 @@ def main():
                 act[k] = P.erap1_activity(r.get("rs30187"), r.get("rs27044"))
         log.append(f"ERAP1 genotypes for {len(act)} patient(s): " +
                    ", ".join(f"{k}={v:.2f}x" for k, v in sorted(act.items())))
+        keys = {(r.get(pat_c) or "").strip() for r in rows} if pat_c else set()
+        if act and not (keys & set(act)):
+            log.append("WARNING: none of the ERAP1 genotype keys match any "
+                       f"value in the candidate table's '{pat_c}' column "
+                       f"(table has {sorted(k for k in keys if k)[:5]}, "
+                       f"genotypes have {sorted(act)[:5]}). Every row will "
+                       "get the population-average 1.00x. This is the failure "
+                       "a column rename causes, and it is silent otherwise.")
     else:
         log.append("no ERAP1 genotype supplied; the population-average "
                    "activity (1.00x) was applied to every row")
