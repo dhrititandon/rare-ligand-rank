@@ -1,6 +1,6 @@
 ---
 name: novel-ligand-candidates
-description: From an assembled GTF, and optionally a per-sample VCF or fusion calls, generate and rank novel HLA class-I peptide candidates: novel splice junctions, intergenic ORFs, non-coding ORFs, somatic variants and gene fusions. Use for neojunction, neoantigen and non-canonical ligand discovery when the input is RNA-seq rather than a peptide list.
+description: From an assembled GTF, and optionally a per-sample VCF or fusion calls, generate and rank novel HLA class-I peptide candidates: novel splice junctions, unannotated ORFs, lincRNA ORFs, somatic variants and gene fusions. Use for neojunction, neoantigen and non-canonical ligand discovery when the input is RNA-seq rather than a peptide list.
 ---
 
 # Novel ligand candidates from an assembled transcriptome
@@ -13,13 +13,13 @@ Five classes, each a different way of being absent from the reference:
 
 | class | source | how it is asked for |
 | --- | --- | --- |
-| `novel_junction` | a splice junction in the user's GTF that the annotation lacks | default, or `--noveljunctions` |
-| `novel_intergenic` | an ORF in a transcript overlapping no reference gene | default, or `--intergenic` |
+| `novel_junction` | a splice junction in the user's GTF that the annotation lacks | default, or `--novel-junctions` |
+| `unannotated` | an ORF in a transcript overlapping no reference exon: intergenic loci, loci inside introns, retained introns | default, or `--unannotated` |
 | `noncoding_orf` | an ORF in an annotated non-coding transcript | `--noncoding`, or `--lincrna` for lincRNA only |
-| `novel_variant` | a peptide spanning a somatic variant: substitution, in-frame indel, or a frameshift's whole novel tail | `--vcf`, or `--novelmut` |
+| `novel_variant` | a peptide spanning a somatic variant: substitution, in-frame indel, or a frameshift's whole novel tail | `--vcf`, or `--novel-variant` |
 | `fusion` | a peptide spanning a gene fusion, from Arriba or STAR-Fusion | `--fusions`, or `--fusion` |
 
-Pass no class flag and the default is junctions and intergenic ORFs, plus the
+Pass no class flag and the default is junctions and unannotated ORFs, plus the
 variant class if `--vcf` was given and the fusion class if `--fusions` was.
 Pass any class flag and only those classes run. `--ref-only` is the opposite:
 ordinary peptides tiled from the reference proteome, no novel class at all,
@@ -144,7 +144,7 @@ against.
 
 **Non-coding genes need `--noncoding`.** An annotated lincRNA, antisense
 transcript, retained intron or pseudogene is in the reference, so it is
-neither a novel junction nor intergenic, and it has no protein in the
+neither a novel junction nor unannotated, and it has no protein in the
 proteome, so the annotated class never tiles it. Without `--noncoding` the
 pipeline silently returns nothing for it. The class is restricted to the genes
 in `--tpm` unless overridden.
@@ -164,12 +164,12 @@ TPM normalises within a sample, so they cancel. Read the report's count of
 ids that got no length before going on; if it is most of them, the count
 table and the GTF disagree about id style and the join is wrong.
 
-**A repeat or TE annotation needs `--intergenic-vs exon`.** The default,
+**A repeat or TE annotation needs `--unannotated-vs exon`.** The default,
 `gene`, asks whether a transcript overlaps any reference gene span, so an
 intronic TE copy is excluded as a probable unannotated piece of its host.
 For TE work "novel" usually means outside everything annotated as exonic,
-intronic copies included, which is `--intergenic-vs exon`, normally with
-`--intergenic-pad 0`. Say which was used: the two give very different
+intronic copies included, which is `--unannotated-vs exon`, normally with
+`--unannotated-pad 0`. Say which was used: the two give very different
 candidate counts from the same input.
 
 **Set `--max-candidates` on a cluster run over repeat annotation.** Millions
@@ -217,7 +217,7 @@ Every run writes both. Neither is a probability.
 | `top50_presence*.tsv` | `term x expression_weight` | likely presented, **detectability ignored** |
 
 Plus one of each per class present in the run: `_novel_junction`,
-`_novel_intergenic`, `_noncoding_orf`, `_novel_variant`, `_fusion`, and
+`_unannotated`, `_noncoding_orf`, `_novel_variant`, `_fusion`, and
 `_annotated` under `--ref-only`. Report which ranking a candidate came from. They differ only by
 the `(1 - p_detect)` factor, so a peptide high in one and low in the other is
 positioned by predicted detectability rather than by biology, and
@@ -335,7 +335,7 @@ State these when reporting results. Each one has bitten this pipeline.
    contain every novel peptide there could be, so the check drops everything.
    Use the transcriptome, or `--build-sixframe`.
    **A six-frame hit means different things to different classes.** For the
-   junction and intergenic classes it means the novelty was an artefact, so
+   junction and unannotated classes it means the novelty was an artefact, so
    the peptide is dropped. For the non-coding, variant and fusion classes the
    peptide is in a frame of a reference transcript by construction: a lincRNA
    ORF has no annotated frame, and a frameshift tail is literally the shifted
@@ -357,7 +357,7 @@ State these when reporting results. Each one has bitten this pipeline.
    `in_reference_sixframe` and the row kept. Report that column rather than
    implying every surviving row was absent from all six frames.
    `--drop-sixframe` restores the blunt rule for them.
-4. **An intergenic or non-coding ORF is a hypothesis.** Nothing here shows it
+4. **An unannotated or non-coding ORF is a hypothesis.** Nothing here shows it
    is translated. That takes Ribo-seq. Say "predicted ORF", never "novel
    protein", and never call a lincRNA peptide a protein product.
 5. **The model does not predict immunogenicity.** Never let a report imply it.
@@ -395,7 +395,7 @@ State these when reporting results. Each one has bitten this pipeline.
   two rankings and the two model arms disagree.
 - `frame_support` column — `reference_cds` (agrees with the annotated frame),
   `alt_frame` (a frameshift junction, often what you want), `unknown`, or
-  `de_novo_orf` for intergenic.
+  `de_novo_orf` for unannotated ORFs.
 
 ## Runtime
 

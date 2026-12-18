@@ -7,7 +7,8 @@ Two classes of novelty, from one assembled GTF:
                      reference transcript contains. Peptides are emitted only
                      if they STRADDLE the new junction; anything lying inside
                      a single exon is ordinary reference sequence.
-  novel_intergenic   a transcript in your GTF that overlaps no reference gene
+  unannotated        a transcript in your GTF that overlaps no reference EXON:
+                     intergenic, inside an intron, or a retained intron
                      on either strand. There is no annotated frame to inherit,
                      so every open reading frame is called de novo and all of
                      its k-mers are candidates. Treat these as hypotheses:
@@ -60,7 +61,7 @@ What it does NOT do, and you should know before you trust the output:
   normal tissue (GTEx, or your own normals) to subtract them. Without that
   file this reports NOVEL junctions, not TUMOUR-SPECIFIC ones, and the
   difference matters enormously for a vaccine target.
-- For an intergenic ORF it says nothing about whether the ORF is really
+- For an unannotated ORF it says nothing about whether the ORF is really
   translated. Ribo-seq, not this script, answers that. The cleavage and
   abundance terms downstream are the only filter on plausibility here, and a
   random ORF has had no selection at all for being processable.
@@ -325,8 +326,8 @@ def gene_spans(tx):
 def exon_spans(tx):
     """-> {chrom: sorted [(start, end)]} merged over all reference EXONS.
 
-    The alternative reference for the intergenic class. Against gene spans, a
-    transcript inside an intron of an annotated gene is not intergenic.
+    The reference the unannotated class is measured against. Against gene
+    spans, a transcript inside an intron of an annotated gene is excluded.
     Against exons it is, because what it overlaps is annotated as transcribed
     but not as part of any mature transcript. For repeat and TE annotation
     that is the distinction that matters: an intronic TE copy and an
@@ -407,7 +408,7 @@ def tile_orfs(d, seq, origin, lengths, min_aa, require_atg, flank_width,
               patient, alleles, transcript, orfs=None):
     """Every k-mer of every de novo ORF in a transcript. -> list of rows.
 
-    Shared by the novel-intergenic and non-coding classes, which differ only
+    Shared by the unannotated and non-coding classes, which differ only
     in how the transcript was selected, not in what is done to it. Neither has
     an annotated reading frame to inherit, so all frames are called from
     scratch and every k-mer is a candidate rather than only those crossing
@@ -497,7 +498,7 @@ def main():
                          "transcripts: lincRNAs, antisense, retained introns, "
                          "pseudogenes and the rest. These are in the "
                          "reference annotation, so they are neither novel "
-                         "junctions nor intergenic, but they have no "
+                         "junctions nor unannotated, but they have no "
                          "annotated protein, so nothing else in this pipeline "
                          "reaches them. Peptides from them are non-canonical "
                          "without the locus being novel.")
@@ -538,31 +539,39 @@ def main():
                          "ORF in an annotated non-coding transcript is in a "
                          "frame of a reference transcript by construction, "
                          "so this empties the class rather than filtering "
-                         "it. The junction and intergenic classes are "
+                         "it. The junction and unannotated classes are "
                          "dropped on a six-frame hit either way.")
     ap.add_argument("--no-junction", action="store_true",
                     help="drop the novel-junction class, keeping whichever "
                          "of the ORF classes were asked for.")
-    ap.add_argument("--no-intergenic", action="store_true",
-                    help="skip the novel-intergenic path and report junctions "
+    ap.add_argument("--no-unannotated", "--no-intergenic",
+                    dest="no_unannotated", action="store_true",
+                    help="skip the unannotated path and report junctions "
                          "only")
     ap.add_argument("--min-orf-aa", type=int, default=20,
                     help="shortest de novo ORF to tile, in residues "
-                         "(default 20). Only affects intergenic transcripts.")
-    ap.add_argument("--intergenic-vs", default="gene",
-                    choices=["gene", "exon"],
-                    help="what a transcript must not overlap to count as "
-                         "intergenic. gene (default): no reference gene "
-                         "span, so a locus inside an intron is excluded. "
-                         "exon: no reference exon, so intronic loci count "
-                         "too. Use exon for repeat and TE annotation, where "
-                         "'novel' means outside everything annotated as "
-                         "exonic, intronic copies included.")
-    ap.add_argument("--intergenic-pad", type=int, default=1000,
-                    help="a transcript must be at least this far from any "
-                         "reference gene to count as intergenic (default "
-                         "1000 bp), which keeps unannotated UTR extensions "
-                         "out of the intergenic class")
+                         "(default 20). Only affects the unannotated and "
+                         "non-coding classes, which call ORFs de novo.")
+    ap.add_argument("--unannotated-vs", "--intergenic-vs", default="exon",
+                    dest="unannotated_vs", choices=["gene", "exon"],
+                    help="what a transcript must not overlap to belong to "
+                         "the unannotated class. exon (default): no "
+                         "reference exon, so intergenic loci, loci inside "
+                         "introns and retained introns all qualify, which is "
+                         "what 'transcribed from somewhere the annotation "
+                         "does not call exonic' means. gene: the older, "
+                         "narrower rule, no reference gene span at all, "
+                         "which excludes everything intronic.")
+    ap.add_argument("--unannotated-pad", "--intergenic-pad", type=int,
+                    dest="unannotated_pad", default=0,
+                    help="a transcript must be at least this far from the "
+                         "reference feature it is measured against (default "
+                         "0, so touching one is enough to exclude it). With "
+                         "--unannotated-vs gene, raise it to keep "
+                         "unannotated UTR extensions out of the class; "
+                         "against exons a large pad would exclude most "
+                         "intronic loci, which is the opposite of the "
+                         "intent.")
     ap.add_argument("--flank-width", type=int, default=8,
                     help="residues of flanking context to record each side "
                          "(default 8, which is what MHCflurry's processing "
@@ -574,7 +583,7 @@ def main():
                          "that produced a candidate, one record per ORF, "
                          "named by the orf_id column. This is what a "
                          "signal-peptide predictor needs: the novel, "
-                         "intergenic and non-coding classes have no UniProt "
+                         "unannotated and non-coding classes have no UniProt "
                          "entry to look the sequence up in.")
     ap.add_argument("--report", default="")
     a = ap.parse_args()
@@ -625,8 +634,8 @@ def main():
     log(f"{n_nov:,} novel junctions in {len(novel):,} transcripts")
 
     intergenic = []
-    if not a.no_intergenic:
-        if a.intergenic_vs == "exon":
+    if not a.no_unannotated:
+        if a.unannotated_vs == "exon":
             spans = exon_spans(ref)
             against = "reference exon"
         else:
@@ -634,17 +643,18 @@ def main():
             against = "reference gene"
         for t, d in mine.items():
             lo, hi = d["exons"][0][0], d["exons"][-1][1]
-            if not overlaps_gene(spans, d["chrom"], lo, hi, a.intergenic_pad):
+            if not overlaps_gene(spans, d["chrom"], lo, hi, a.unannotated_pad):
                 intergenic.append(t)
         log(f"{len(intergenic):,} transcripts overlap no {against} "
-            f"within {a.intergenic_pad:,} bp and are treated as intergenic")
-        if a.intergenic_vs == "exon":
+            f"within {a.unannotated_pad:,} bp and are treated as "
+            f"unannotated")
+        if a.unannotated_vs == "exon":
             log("  measured against exons, so a locus inside an intron "
                 "counts as well as one between genes. Its peptides are still "
                 "checked against the reference proteome and the six-frame "
                 "translation, so an intronic locus that happens to encode "
                 "annotated protein sequence is still dropped.")
-        # a transcript cannot be both: an intergenic locus has no reference
+        # a transcript cannot be both: an unannotated locus has no reference
         # junctions to be novel against, so its junctions are not informative
         # on their own and would double-count its peptides
         drop = set(intergenic) & set(novel)
@@ -652,7 +662,7 @@ def main():
             novel.pop(t)
         if drop:
             log(f"  {len(drop):,} of them also carry novel junctions and are "
-                f"reported as intergenic only")
+                f"reported as unannotated only")
 
     noncoding = []
     if a.noncoding:
@@ -693,7 +703,7 @@ def main():
     if a.no_junction:
         novel = {}
     if not novel and not intergenic and not noncoding:
-        sys.exit("no novel junctions, intergenic transcripts or non-coding "
+        sys.exit("no novel junctions, unannotated transcripts or non-coding "
                  "transcripts — nothing to do")
 
     chroms = ({mine[t]["chrom"] for t in novel}
@@ -773,7 +783,7 @@ def main():
         d = mine[t]
         if d["chrom"] not in g:
             continue
-        rows += tile_orfs(d, splice(d), "novel_intergenic", lengths,
+        rows += tile_orfs(d, splice(d), "unannotated", lengths,
                           a.min_orf_aa, a.require_atg, a.flank_width,
                           a.patient, a.alleles, t, orf_seqs)
 
@@ -832,7 +842,7 @@ def main():
         # A six-frame hit means different things to different classes, so it
         # is not one rule.
         #
-        # novel_junction and novel_intergenic come from sequence the
+        # novel_junction and unannotated come from sequence the
         # annotation does not have. A peptide of theirs turning up in some
         # frame of a reference transcript means the novelty was an artefact,
         # so it is dropped.
@@ -844,7 +854,7 @@ def main():
         # whole question the class asks, and the six-frame search cannot
         # answer it. So the hit is recorded in in_reference_sixframe and the
         # row is kept. Pass --drop-sixframe for the old behaviour.
-        drop_sixframe_for = {"novel_junction", "novel_intergenic"}
+        drop_sixframe_for = {"novel_junction", "unannotated"}
         if a.sixframe_exclude_biotypes.strip():
             # The haystack no longer contains the transcripts this class came
             # from, so a hit is now evidence rather than a tautology, and the
@@ -920,15 +930,16 @@ def main():
             fh.write(f"reference junctions: {len(ref_j):,}\n")
             fh.write(f"known/normal junctions subtracted: {len(known):,}\n")
             fh.write(f"novel junctions: {n_nov:,} in {len(novel):,} transcripts\n")
-            fh.write(f"intergenic transcripts: {len(intergenic):,} "
-                     f"(pad {a.intergenic_pad:,} bp, min ORF "
+            fh.write(f"unannotated transcripts: {len(intergenic):,} "
+                     f"(vs {a.unannotated_vs}s, pad "
+                     f"{a.unannotated_pad:,} bp, min ORF "
                      f"{a.min_orf_aa} aa)\n")
             for k in ("reference_cds", "alt_frame", "unknown"):
                 fh.write(f"junction peptides in frame {k}: "
                          f"{sum(1 for r in rows if r.get('frame_support') == k):,}\n")
             fh.write(f"non-coding transcripts: {len(noncoding):,} "
                      f"(source {a.noncoding_source})\n")
-            for cls in ("novel_junction", "novel_intergenic", "noncoding_orf"):
+            for cls in ("novel_junction", "unannotated", "noncoding_orf"):
                 fh.write(f"surviving {cls}: "
                          f"{sum(1 for r in rows if r['origin'] == cls):,}\n")
             fh.write(f"peptides before reference check: {len(seen):,}\n")

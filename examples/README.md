@@ -16,7 +16,7 @@ format of your own files.
 | `DEMO1` | + strand, CDS at 1001-1150, 1501-1650, 2001-2150 | an ordinary coding gene on the forward strand |
 | `DEMO2` | − strand, CDS at 2601-2750, 3001-3150 | the same on the reverse strand, so strand handling is exercised |
 | `LINC00EX` | 4001-4150, 4301-4450 | a lincRNA: in the annotation, no protein, so only the non-coding class reaches it. Its ORF carries one 9mer planted from frame +3 of DEMO1's coding transcript, so that excluding lincRNA from the six-frame haystack can be shown not to switch the check off: that one peptide is still dropped, the other 136 survive |
-| `MSTRG.1` | 5601-5900 | a transcript overlapping no reference gene, and more than `--intergenic-pad` from the nearest one: the intergenic class |
+| `MSTRG.1` | 5601-5900 | a transcript overlapping no reference gene, and more than `--unannotated-pad` from the nearest one: the unannotated class |
 
 ## The files
 
@@ -24,7 +24,7 @@ format of your own files.
 | --- | --- | --- |
 | `genome.fa` | chrEX, 7 kb | — |
 | `reference.gtf` | the annotation: exons, CDS and biotypes | — |
-| `assembled.gtf` | what StringTie would give you: DEMO1 with exon 2 skipped, DEMO2 unchanged, and MSTRG.1 | the novel junction (1150, 2001), and the intergenic ORF |
+| `assembled.gtf` | what StringTie would give you: DEMO1 with exon 2 skipped, DEMO2 unchanged, and MSTRG.1 | the novel junction (1150, 2001), and the unannotated ORF |
 | `proteome.fa` | the two reference proteins, UniProt style with `GN=` | the negative control for the novelty check |
 | `reference_transcripts.fa` | the reference transcripts, for the six-frame check | — |
 | `tpm.tsv` | one abundance per gene | the abundance weight |
@@ -63,10 +63,10 @@ python run_pipeline.py \
     --out-dir         example_run
 ```
 
-Add `--lincrna --noncoding-genes examples/tpm.tsv` for the non-coding class,
+Add `--lincrna --noncoding-genes examples/tpm.tsv` for the lincRNA class,
 which also leaves lincRNA transcripts out of the six-frame haystack,
 or `--ref-only` for the annotated baseline. `python selftest_variants.py`
 checks the answers in the tables above automatically.
 
-The proteins and intergenic ORFs here are random sequence, so the scores mean
+The proteins and de novo ORFs here are random sequence, so the scores mean
 nothing. Only the counts and the bookkeeping are meaningful.

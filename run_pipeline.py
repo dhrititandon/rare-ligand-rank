@@ -18,7 +18,10 @@ the reference:
 
     novel_junction    a splice junction in your GTF that the annotation does
                       not have, with the peptide spanning the join
-    novel_intergenic  an ORF in a transcript that overlaps no reference gene
+    unannotated       an ORF in a transcript that overlaps no reference
+                      EXON: intergenic, inside an intron, or a retained
+                      intron. Transcription from anywhere the annotation
+                      does not call exonic
     noncoding_orf     an ORF in an annotated non-coding transcript (lincRNA,
                       antisense, retained intron, pseudogene), which has no
                       annotated protein so nothing else reaches it
@@ -39,18 +42,19 @@ unannotated, it is absent from every frame of the reference transcriptome.
 That check is also what removes synonymous variants and reference-identical
 windows from the variant class without any special case.
 
-Pass none of the class flags and you get novel junctions and intergenic ORFs,
-plus the variant class if you gave --vcf and the fusion class if you gave
---fusions. Pass any of --noveljunctions, --intergenic, --noncoding,
---lincrna, --novelmut or --fusion and you get exactly those. --ref-only is
-the opposite: ordinary peptides tiled from the reference proteome for the
-expressed genes, and no novel class at all, as a baseline to compare against.
+Pass none of the class flags and you get novel junctions and unannotated
+ORFs, plus the variant class if you gave --vcf and the fusion class if you
+gave --fusions. Pass any of --novel-junctions, --unannotated, --lincrna,
+--noncoding, --novel-variant or --fusions and you get exactly those.
+--ref-only is the opposite: ordinary peptides tiled from the reference
+proteome for the expressed genes, and no novel class at all, as a baseline
+to compare against.
 
 Everything lands in --out-dir. The tables you probably want are
 
     top50_blindspot.tsv                     overall, MS-blind-spot ranking
     top50_blindspot_novel_junction.tsv
-    top50_blindspot_novel_intergenic.tsv
+    top50_blindspot_unannotated.tsv
     top50_blindspot_novel_variant.tsv       … one per class present
     top50_presence_*.tsv                    the same, no MS penalty
     run_report.txt                          what was dropped and why
@@ -257,18 +261,26 @@ def main():
     cls = ap.add_argument_group(
         "which candidate classes to produce",
         "Give none of these and you get the default: novel junctions and "
-        "intergenic ORFs, plus the variant class if you passed --vcf and the "
+        "unannotated ORFs, plus the variant class if you passed --vcf and the "
         "fusion class if you passed --fusions. Give any of them and you get "
         "exactly those. Every class is checked against the reference "
         "proteome and, with --sixframe-fasta or --build-sixframe, against a "
         "six-frame translation of the reference transcripts, so what "
         "survives is sequence the reference does not contain anywhere.")
-    cls.add_argument("--noveljunctions", action="store_true",
+    cls.add_argument("--novel-junctions", "--noveljunctions",
+                     "--novel-junction", dest="noveljunctions",
+                     action="store_true",
                      help="peptides spanning a splice junction that is in "
                           "your GTF and not in the reference annotation.")
-    cls.add_argument("--intergenic", action="store_true",
+    cls.add_argument("--unannotated", "--intergenic", dest="unannotated",
+                     action="store_true",
                      help="ORFs in assembled transcripts that overlap no "
-                          "reference gene.")
+                          "reference EXON: intergenic loci, loci inside "
+                          "introns, and retained introns. Anything "
+                          "transcribed from somewhere the annotation does "
+                          "not call exonic. See --unannotated-vs to measure "
+                          "against gene spans instead, which is the older "
+                          "and narrower rule.")
     cls.add_argument("--noncoding", action="store_true",
                      help="ORFs in annotated non-coding transcripts "
                           "(lincRNA, antisense, retained intron, processed "
@@ -278,18 +290,27 @@ def main():
                           "genes in your --tpm table unless you override it, "
                           "because tiling every lincRNA in GENCODE is tens "
                           "of millions of peptides.")
-    cls.add_argument("--lincrna", action="store_true",
-                     help="the non-coding class narrowed to lincRNA and "
-                          "lncRNA biotypes only.")
-    cls.add_argument("--novelmut", action="store_true",
+    cls.add_argument("--lincrna", "--lincRNA", dest="lincrna",
+                     action="store_true",
+                     help="ORFs in transcripts the reference GTF labels "
+                          "lincRNA or lncRNA. The transcripts are annotated, "
+                          "so no other class reaches them, and they carry no "
+                          "annotated protein. Restricted to the genes in "
+                          "your --tpm table unless --noncoding-genes says "
+                          "otherwise. --noncoding is the same class widened "
+                          "to antisense, retained intron, processed "
+                          "transcript and the pseudogenes.")
+    cls.add_argument("--novel-variant", "--novelvariant", "--novelmut",
+                     dest="novelmut", action="store_true",
                      help="peptides spanning a somatic variant from --vcf: "
                           "substitutions, in-frame indels, and the whole "
                           "novel tail a frameshift creates. Implied by "
                           "--vcf when no other class flag is given.")
     cls.add_argument("--fusion", action="store_true",
-                     help="peptides spanning a gene fusion from --fusions. "
-                          "Implied by --fusions when no other class flag is "
-                          "given.")
+                     help="peptides spanning a gene fusion. The class needs "
+                          "the calls, so passing --fusions FILE turns it on "
+                          "by itself and this flag is only needed alongside "
+                          "other class flags.")
     cls.add_argument("--ref-only", "--refonly", dest="ref_only",
                      action="store_true",
                      help="the opposite of all of the above: tile the "
@@ -355,31 +376,28 @@ def main():
                     help="keep only junction peptides whose frame agrees "
                          "with the reference CDS (frame_support = "
                          "reference_cds), dropping frameshift junctions.")
-    ap.add_argument("--intergenic-vs", default="gene",
-                    choices=["gene", "exon"],
+    ap.add_argument("--unannotated-vs", "--intergenic-vs", default="exon",
+                    dest="unannotated_vs", choices=["gene", "exon"],
                     help="what an assembled transcript must not overlap to "
-                         "count as intergenic. gene (default): no reference "
-                         "gene span, so a locus inside an intron is "
-                         "excluded, because an intronic transcript is "
-                         "usually an unannotated piece of its host gene. "
-                         "exon: no reference exon, so intronic loci count as "
-                         "well. Use exon for repeat and TE annotation, where "
-                         "a novel TE-derived transcript means one outside "
-                         "everything annotated as exonic, intronic copies "
-                         "included.")
-    ap.add_argument("--intergenic-pad", type=int, default=1000,
-                    help="how far an assembled transcript must be from every "
-                         "reference gene to count as intergenic (default "
-                         "1000 bp, so a transcript 800 bp downstream of a "
-                         "gene is treated as a possible unannotated end of "
-                         "it rather than as novel). Lower it for repeat or TE "
-                         "annotation, where loci sit close to genes by "
-                         "nature; 0 means 'does not overlap a gene'. "
-                         "Transcripts INSIDE a gene are excluded whatever "
-                         "this is set to.")
+                         "belong to the unannotated class. exon (default): "
+                         "no reference exon, so intergenic loci, loci inside "
+                         "introns and retained introns all qualify. gene: "
+                         "the older, narrower rule, no reference gene span "
+                         "at all, which excludes everything intronic and "
+                         "treats an intronic transcript as an unannotated "
+                         "piece of its host gene.")
+    ap.add_argument("--unannotated-pad", "--intergenic-pad", type=int,
+                    dest="unannotated_pad", default=0,
+                    help="how far an assembled transcript must be from the "
+                         "reference feature it is measured against (default "
+                         "0: touching one is enough to exclude it). With "
+                         "--unannotated-vs gene, raise it to around 1000 to "
+                         "keep unannotated UTR extensions out of the class. "
+                         "Against exons, a large pad would exclude most "
+                         "intronic loci, which defeats the purpose.")
     ap.add_argument("--min-orf-aa", type=int, default=20,
                     help="shortest de novo ORF, in amino acids, that the "
-                         "intergenic and non-coding classes will tile "
+                         "unannotated and non-coding classes will tile "
                          "(default 20).")
     ap.add_argument("--binding-term", default="presentation",
                     choices=["p_bind", "presentation", "composite"],
@@ -522,9 +540,9 @@ def main():
     # The tool's job is novel peptides, so the novel classes are the default
     # and the annotated proteome is the thing you have to ask for. Naming any
     # class flag means exactly those classes and nothing else.
-    chosen = any([a.noveljunctions, a.intergenic, a.noncoding, a.lincrna,
+    chosen = any([a.noveljunctions, a.unannotated, a.noncoding, a.lincrna,
                   a.novelmut, a.fusion, a.ref_only])
-    if a.ref_only and (a.noveljunctions or a.intergenic or a.noncoding
+    if a.ref_only and (a.noveljunctions or a.unannotated or a.noncoding
                        or a.lincrna or a.novelmut or a.fusion):
         sys.exit("--ref-only produces no novel class, so it cannot be "
                  "combined with one. Drop it, or drop the others.")
@@ -534,7 +552,7 @@ def main():
         do_annotated = True
     elif chosen:
         do_junction = a.noveljunctions
-        do_intergenic = a.intergenic
+        do_intergenic = a.unannotated
         do_noncoding = a.noncoding or a.lincrna
         do_variant = a.novelmut
         do_fusion = a.fusion
@@ -555,14 +573,14 @@ def main():
     if a.lincrna and not a.noncoding_biotypes:
         a.noncoding_biotypes = "lincRNA,lncRNA"
     if do_variant and not a.vcf:
-        sys.exit("--novelmut needs --vcf: the variant class is built from "
+        sys.exit("--novel-variant needs --vcf: the variant class is built from "
                  "the sample's own variants, not from the annotation.")
     if do_fusion and not a.fusions:
         sys.exit("--fusion needs --fusions: a fusion cannot be read off a "
                  "GTF, so a caller's output has to be supplied.")
     if a.vcf and not do_variant:
         log("NOTE: --vcf was given but the class flags you chose do not "
-            "include --novelmut, so the VCF is not used.")
+            "include --novel-variant, so the VCF is not used.")
     if a.fusions and not do_fusion:
         log("NOTE: --fusions was given but the class flags you chose do not "
             "include --fusion, so the fusion calls are not used.")
@@ -644,25 +662,25 @@ def main():
                  "--genome", a.genome, "--out", built], check=True)
         a.sixframe_fasta = built
 
-    # ---- 1. novel: junctions and intergenic ORFs -------------------------
+    # ---- 1. novel: junctions and unannotated ORFs -------------------------
     if do_novel:
         for need in ("reference_gtf", "genome"):
             if not getattr(a, need):
                 sys.exit(f"--{need.replace('_', '-')} is required for the "
-                         f"junction, intergenic and non-coding classes")
+                         f"junction, unannotated and non-coding classes")
         # With --noncoding and no assembly of your own, the reference stands
         # in for both sides of the diff: it has no novel junctions against
         # itself, which is correct, and the non-coding class is read off the
         # annotation anyway. That is the lincRNA-counts-only case.
         if not a.gtf:
             if not do_noncoding:
-                sys.exit("--gtf is required for the junction and intergenic "
+                sys.exit("--gtf is required for the junction and unannotated "
                          "classes: they are a diff of your assembly against "
                          "the reference. Pass --noncoding or --lincrna to "
                          "work from the reference annotation alone, or "
                          "--ref-only for annotated peptides only.")
             log("no --gtf: working from the reference annotation alone, so "
-                "the novel-junction and intergenic classes are empty and only "
+                "the novel-junction and unannotated classes are empty and only "
                 "the non-coding class is produced")
             a.gtf = a.reference_gtf
             a.no_intergenic = True
@@ -676,8 +694,8 @@ def main():
                "--lengths", a.lengths, "--alleles", a.alleles,
                "--expression", a.tpm, "--patient", a.patient,
                "--min-orf-aa", str(a.min_orf_aa),
-               "--intergenic-pad", str(a.intergenic_pad),
-               "--intergenic-vs", a.intergenic_vs,
+               "--unannotated-pad", str(a.unannotated_pad),
+               "--unannotated-vs", a.unannotated_vs,
                "--flank-width", str(a.flank_width),
                "--out", nov,
                "--orf-fasta", orf_fa,
@@ -689,7 +707,7 @@ def main():
             cmd += ["--known-junctions", a.known_junctions,
                     "--junction-coords", a.junction_coords]
         if not do_intergenic:
-            cmd.append("--no-intergenic")
+            cmd.append("--no-unannotated")
         if not do_junction:
             cmd.append("--no-junction")
         # Leave the non-coding transcripts out of the haystack, so that a
@@ -726,7 +744,7 @@ def main():
                      "messages above.")
         else:
             log("  the GTF classes produced nothing; continuing with the "
-                "other classes. If you expected junction or intergenic "
+                "other classes. If you expected junction or unannotated "
                 "candidates, read the messages above before using this run.")
         if not a.sixframe_fasta:
             log("  NOTE: no --sixframe-fasta, so the reference check was "
@@ -822,8 +840,8 @@ def main():
 
     if not parts:
         sys.exit("nothing to do: no candidate class was produced. Give at "
-                 "least one of --noveljunctions, --intergenic, --noncoding, "
-                 "--lincrna, --novelmut, --fusion or --ref-only, or none of "
+                 "least one of --novel-junctions, --unannotated, --lincrna, "
+                 "--noncoding, --novel-variant, --fusions or --ref-only, or none of "
                  "them for the default.")
 
     # ---- 2.5 antigen generation terms ------------------------------------
@@ -1035,7 +1053,7 @@ def main():
         if not a.sixframe_fasta:
             fh.write("  - the reference check was against the proteome only, "
                      "not six-frame translations\n")
-        fh.write("  - intergenic and non-coding ORFs are hypotheses; "
+        fh.write("  - unannotated and non-coding ORFs are hypotheses; "
                  "nothing here shows they are translated\n")
         if do_variant:
             fh.write("  - variant peptides are as good as the VCF: an "

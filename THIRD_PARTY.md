@@ -165,25 +165,18 @@ redistributed here. Apache-2.0.
 logistic regression and the sequence CNN. `tool/data/detectability_train.tsv`
 is the training table they were fitted on.
 
-- **ACTION — decide before making the repository public.** Publishing these
-  publishes the model weights and the training peptides. Whether that is
-  appropriate depends on the terms of the peptidome datasets the training
-  table was assembled from, and on whether you intend the models to precede
-  your own publication. The performance figures are already withheld from the
-  model JSONs, which is not the same as the weights being withheld.
-- A private repository avoids the question entirely until you have decided.
+Making the repository public publishes the weights and the 3,463 training
+peptides along with the code. Whether that is appropriate depends on the terms
+of the peptidome datasets the training table was assembled from, and on
+whether you want the weights out before your own paper. The performance
+figures are already withheld from the model JSONs, which is not the same as
+the weights being withheld. A private repository defers the question rather
+than answering it.
 
-## Your own licence, which does not exist yet
+## Licence
 
-There is no LICENSE file at the root of this repository. Until there is, the
-default applies: nobody who clones it has permission to use, modify or
-redistribute it, whatever the README says. `CITATION.cff` carries FIXMEs for
-your name, ORCID and licence choice.
-
-Note that the fitted models and `tool/data/detectability_train.tsv` are
-published by any push that makes this repository public. Whether that is
-appropriate depends on the terms of the peptidome datasets the training table
-was assembled from, and on whether you want the weights out before your own
-paper. The performance figures are already withheld from the model JSONs,
-which is not the same as the weights being withheld. A private repository
-defers the question; it does not answer it.
+The repository has no LICENSE file. Until it does, the default applies:
+nobody who clones it has permission to use, modify or redistribute it,
+whatever the README says. `CITATION.cff` records the author and the
+repository URL and deliberately names no licence, because that choice is not
+made yet.

@@ -9,7 +9,7 @@ rare-ligand-rank
 
 Turn an assembled transcriptome into a ranked shortlist of NOVEL HLA class-I
 peptide candidates: sequence the reference proteome does not contain anywhere.
-Novel splice junctions, intergenic ORFs, non-coding ORFs, peptides spanning a
+Novel splice junctions, unannotated ORFs, lincRNA ORFs, peptides spanning a
 somatic variant from a per-sample VCF, and peptides spanning a gene fusion
 from a caller's output. Ordinary annotated peptides are produced only if you
 ask for them with --ref-only, as a baseline to compare against.
@@ -92,130 +92,37 @@ With an assembled GTF and abundances, run run_pipeline.py.
 With a list of candidate peptides you already have, run rank_candidates.py
 directly; that is the original harness and skips candidate generation.
 
-Install, once
+How to install and run it
 
-bash
-bash setup.sh
+The README is the operating manual: system prerequisites, setup.sh, a command
+example for each candidate class, one for a treatment-versus-control
+comparison, and a line for every output column. python run_pipeline.py --help
+prints every flag with its meaning. This file is the reasoning behind those
+choices, and the caveats that change how a ranking should be read.
 
+Before you trust a real run, all three self-test suites must pass. None needs
+network:
 
-Creates .venv/ beside this file, installs mhcflurry, numpy and pandas,
-downloads the MHCflurry models into .mhcflurry/ inside this directory, and
-runs the self-test. 28 checks, all must pass. Needs outbound network for the
-one-time ~200 MB model download — run it on a login node if compute nodes have
-none.
-
-Quickstart: command line
-
-Everything runs through run_pipeline.py. Use the virtualenv setup.sh
-created, either by activating it or by calling its interpreter directly:
-
-bash
-source .venv/bin/activate        # or prefix each command with .venv/bin/python
-
-
-From a GTF and TPMs:
-
-bash
-python run_pipeline.py \
-    --gtf           stringtie.gtf \
-    --reference-gtf gencode.v4x.annotation.gtf.gz \
-    --genome        GRCh38.primary_assembly.genome.fa.gz \
-    --proteome      UP000005640_9606.fasta.gz \
-    --tpm           tpm.tsv \
-    --alleles       "HLA-A02:01,HLA-B07:02" \
-    --sixframe-fasta gencode.v4x.transcripts.fa.gz \
-    --out-dir       run1
-
-
-From a candidate table you already have:
-
-bash
-python rank_candidates.py --input your_candidates.tsv --out-dir results
-or on a cluster:
-sbatch run_slurm.sh /path/to/your_candidates.tsv results
-
-
-With a mutant and a control instead of one abundance column, see
-Selecting transcripts by group.
-
-Check both suites before you trust a real run. Neither needs network:
-
-bash
-python selftest_novel.py          # 54 checks, junction and ORF generation
-python selftest_variants.py       # 43 checks, variants, fusions, novelty check
-python tool/scripts/selftest.py   # 28 checks, the scoring model
-
+    python selftest_novel.py          # 54 checks, junction and ORF generation
+    python selftest_variants.py       # 44 checks, variants, fusions, novelty
+    python tool/scripts/selftest.py   # 28 checks, the scoring model
 
 selftest_novel.py builds a synthetic genome and annotation with known answers
 and checks junction calling, frame recovery, the reference checks, the three
-junction coordinate conventions, the abundance scaling, the signal-peptide gate
-and the group selection rules. It takes about two seconds.
+junction coordinate conventions, the abundance scaling, the signal-peptide
+gate and the group selection rules. It takes about two seconds.
 
-The flags you will actually reach for
-
-  --alleles
-      what it is for: comma-separated, MHCflurry nomenclature. Required.
-
-  --patient
-      what it is for: label stamped on every row. One run per sample.
-
-  --noncoding
-      what it is for: tile ORFs from annotated lincRNAs and other non-
-      coding transcripts. Without it they return nothing.
-
-  --build-sixframe
-      what it is for: build the six-frame reference from the GTF and
-      genome instead of supplying a FASTA. Cached between runs.
-
-  --known-junctions
-      what it is for: subtract a normals panel, so "novel" means tumour-
-      specific rather than merely unannotated.
-
-  --junction-coords
-      what it is for: intron1 for STAR, regtools and GTEx; also bed and
-      exon. Getting this wrong silently subtracts nothing.
-
-  --top
-      what it is for: rows per top-N table. Default 50.
-
-  --binding-term
-      what it is for: presentation (default), p_bind or composite.
-
-  --out-dir
-      what it is for: where everything lands.
-
-
-python run_pipeline.py --help lists the rest, grouped.
-
-On a cluster
-
-setup.sh needs outbound network once, so run it on a login node. The run
-itself needs none. run_slurm.sh is a worked submission script for the
-candidate-table path; copy it and edit the resource lines for the pipeline
-path.
-
-Quickstart: as a Claude skill
-
-SKILL.md at the repository root is a Claude skill. It is instructions only:
-the scripts and the fitted models stay in this repository, and the skill asks
-for the path on first use.
-
-1. Save SKILL.md to your Claude skills.
-2. Clone this repository somewhere a shell can reach, and run bash setup.sh
-   once.
-3. Ask Claude to run the pipeline, and give it the path to the clone.
-
-Claude will ask for the inputs it needs, choose the flags, read MANIFEST.txt
-and the reports, and tell you which ranking a candidate came from. It works
-anywhere Claude has a shell, such as Claude Code; in a chat with no shell it
-will say so rather than half-answer.
+As a Claude skill: SKILL.md at the repository root is instructions only. The
+scripts and fitted models stay in this repository, and the skill asks for the
+path on first use.
 
 Candidate classes
 
-Pass no class flag and you get novel_junction and novel_intergenic, plus
+Pass no class flag and you get novel_junction and unannotated, plus
 novel_variant if you gave --vcf and fusion if you gave --fusions. Pass any of
---noveljunctions, --intergenic, --noncoding, --lincrna, --novelmut or --fusion
-and you get exactly those. --ref-only gives the annotated class alone.
+--novel-junctions, --unannotated, --lincrna, --noncoding, --novel-variant or
+--fusion and you get exactly those. --ref-only gives the annotated class
+alone.
 
   novel_junction
       what it is: a splice junction in your GTF that no reference
@@ -223,15 +130,19 @@ and you get exactly those. --ref-only gives the annotated class alone.
       how it is found: GTF comparison; only peptides straddling the new junction
       are kept
 
-  novel_intergenic
-      what it is: a transcript overlapping no reference gene
-      how it is found: ORFs called de novo, all k-mers
+  unannotated
+      what it is: a transcript overlapping no reference EXON: intergenic
+      loci, loci inside introns, and retained introns. Anything transcribed
+      from somewhere the annotation does not call exonic
+      how it is found: ORFs called de novo, all k-mers. --unannotated-vs
+      gene is the older, narrower rule (no reference gene span at all),
+      which excludes everything intronic
 
   noncoding_orf
-      what it is: an annotated non-coding transcript: lincRNA, antisense,
-      retained intron, pseudogene
-      how it is found: --noncoding, selected by GTF biotype; ORFs called
-      de novo
+      what it is: an annotated non-coding transcript. --lincrna takes the
+      lincRNA and lncRNA biotypes; --noncoding widens it to antisense,
+      retained intron, processed transcript and the pseudogenes
+      how it is found: selected by GTF biotype; ORFs called de novo
 
   novel_variant
       what it is: a peptide spanning a somatic variant: a substitution, an
@@ -270,7 +181,7 @@ drops the peptide in every class: if the peptide is in a real annotated
 protein, it is not novel, whatever route produced it. However each candidate class
 is treated differently on a reference check.
 
-  novel_junction, novel_intergenic
+  novel_junction, unannotated
       dropped on a six-frame hit. These classes come from sequence the
       annotation does not have, so a peptide of theirs turning up in some
       frame of a reference transcript means the novelty was an artefact.
@@ -307,8 +218,9 @@ Example inputs
 
 examples/ holds a miniature dataset built by examples/make_examples.py: one
 7 kb chromosome, a reference annotation with a plus-strand gene, a
-minus-strand gene and a lincRNA, an assembly carrying a novel junction and an
-intergenic transcript, an abundance table, a sample matrix with two groups, a
+minus-strand gene and a lincRNA, an assembly carrying a novel junction, an
+unannotated intergenic transcript and an unannotated intronic
+transcript, an abundance table, a sample matrix with two groups, a
 VCF with a missense variant, a synonymous variant, a minus-strand frameshift
 deletion, an intronic variant and a non-PASS variant, and an Arriba-style
 fusion call. Everything agrees base for base by construction, so the answers
@@ -537,7 +449,7 @@ Output, in --out-dir
 
   top50_<mode>_<class>.tsv
       contents: one per origin class: annotated, novel_junction,
-      novel_intergenic
+      unannotated, noncoding_orf, novel_variant, fusion
 
   _noseqnet.tsv
       contents: every one of the above with the sequence CNN switched off
@@ -727,7 +639,7 @@ you bring your own --signalp output. Give --signalp on its own and the run
 says the call cannot be placed and leaves those rows mature, rather than
 reaching nothing in silence.
 
-Verified on the fixture: of 119 intergenic rows, 8 inside the predicted signal
+Verified on the fixture: of 119 unannotated rows, 8 inside the predicted signal
 peptide get cterm_constraint_applies = 0, 8 straddling the cleavage site stay
 mature with the constraint on, and 103 mature rows keep it. Annotated and
 junction rows are untouched.
@@ -784,7 +696,7 @@ Things the tool does not do, which matter when you interpret a ranking:
   Pass --known-junctions with junctions from GTEx or your own normals to
   subtract them. Without that file the novel-junction table is not a list of
   tumour-specific targets, and the manifest says so.
-- An intergenic ORF is a hypothesis. Nothing here shows it is translated;
+- An unannotated or lincRNA ORF is a hypothesis. Nothing here shows it is translated;
   that takes Ribo-seq. The cleavage and abundance terms are the only
   plausibility filter applied.
 - Use the reference transcriptome for --sixframe-fasta, not the genome.
@@ -921,3 +833,18 @@ The fitted models in this repository
 tool/data/detectability_model.json and tool/data/seqnet_model.json are the
 logistic regression and the sequence CNN. tool/data/detectability_train.tsv
 is the training table they were fitted on.
+
+Making the repository public publishes the weights and the 3,463 training
+peptides along with the code. Whether that is appropriate depends on the terms
+of the peptidome datasets the training table was assembled from, and on
+whether you want the weights out before your own paper. The performance
+figures are already withheld from the model JSONs, which is not the same as
+the weights being withheld. A private repository defers the question rather
+than answering it.
+
+Licence
+
+The repository has no LICENSE file. Until it does, the default applies:
+nobody who clones it has permission to use, modify or redistribute it,
+whatever the README says. CITATION.cff records the author and the repository
+URL and deliberately names no licence, because that choice is not made yet.

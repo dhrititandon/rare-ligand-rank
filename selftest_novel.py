@@ -17,7 +17,7 @@ The fixture:
   all coding, all in frame, and a reference transcript using all three. The
   assembled GTF adds a transcript that skips exon 2, which is a novel junction
   (1150, 2001), and a single-exon transcript at 5001-5300 that overlaps no
-  reference gene, which is the intergenic case. Into the intergenic ORF are
+  reference gene, which is the unannotated case. Into its ORF are
   planted two 9mers: one that also occurs in the reference protein, and one
   that occurs only in frame +3 of the reference transcript, a frame nothing
   translates in vivo. Both have to be dropped, by the proteome check and the
@@ -140,7 +140,7 @@ def main():
         err = r.stderr
         peps = {x["peptide"] for x in rows}
         jr = [x for x in rows if x["origin"] == "novel_junction"]
-        ir = [x for x in rows if x["origin"] == "novel_intergenic"]
+        ir = [x for x in rows if x["origin"] == "unannotated"]
         novelprot = truth["novelprot"]
         inframe = sorted({x["peptide"] for x in jr
                           if x["frame_support"] == "reference_cds"})
@@ -291,8 +291,10 @@ def main():
         print("checks")
         check("exactly one novel junction is called",
               "1 novel junctions in 1 transcripts" in err)
-        check("the intergenic transcript is recognised",
-              "1 transcripts overlap no reference gene" in err)
+        check("the unannotated transcript is recognised",
+              "1 transcripts overlap no reference exon" in err or
+              "1 transcripts overlap no reference gene" in err,
+              [l for l in err.splitlines() if "overlap no" in l][:1])
         check("both candidate classes are produced", bool(jr) and bool(ir))
         check("the reference CDS frame is recovered", len(inframe) == 8,
               f"got {len(inframe)}")
@@ -310,7 +312,7 @@ def main():
               truth["plant_6f"] not in peps)
         check("alternative reading frames are kept and labelled",
               any(x["frame_support"] == "alt_frame" for x in jr))
-        check("intergenic rows are labelled de_novo_orf",
+        check("unannotated rows are labelled de_novo_orf",
               all(x["frame_support"] == "de_novo_orf" for x in ir))
         check("flanking context is recorded",
               sum(1 for x in rows if x["c_flank"]) > 0.9 * len(rows))
@@ -393,7 +395,7 @@ def main():
                   "--reference-check", "proteome",
                   "--proteome", p + "ref_proteome.fa",
                   "--noncoding", "--noncoding-genes", p + "linc_genes.tsv",
-                  "--no-intergenic", "--min-orf-aa", "15",
+                  "--no-unannotated", "--min-orf-aa", "15",
                   "--out", nc_out])
         nc = (list(csv.DictReader(open(nc_out), delimiter="\t"))
               if r4.returncode == 0 else [])
@@ -409,7 +411,7 @@ def main():
                   [npy, "--gtf", p + "reference_linc.gtf",
                    "--reference-gtf", p + "reference_linc.gtf",
                    "--genome", p + "genome.fa", "--alleles", "X",
-                   "--reference-check", "none", "--no-intergenic",
+                   "--reference-check", "none", "--no-unannotated",
                    "--out", os.path.join(d, "none.tsv")]).stderr)
 
     # ---- the abundance cap -------------------------------------------

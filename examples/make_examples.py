@@ -14,10 +14,10 @@ The miniature genome, chrEX, 7 kb:
     DEMO2   - strand, two coding exons at 2601-2750, 3001-3150
     LINC00EX  a lincRNA at 4001-4150 and 4301-4450, no protein
     MSTRG.1   a single-exon transcript at 5601-5900 overlapping no gene,
-              and more than --intergenic-pad away from the nearest one
+              and more than --unannotated-pad away from the nearest one
     TE_INTRON a single-exon transcript at 1201-1450, inside DEMO1's intron:
               it overlaps no reference exon but does sit inside the gene
-              span, so it is reached only by --intergenic-vs exon
+              span, so it is reached only by --unannotated-vs exon
 
 What each example input is for:
 
@@ -25,7 +25,7 @@ What each example input is for:
     assembled.gtf     what StringTie would hand you: DEMO1 with exon 2
                       skipped, which is a novel junction the annotation does
                       not have; DEMO2 unchanged; and MSTRG.1, which overlaps
-                      no reference gene and so is the intergenic class.
+                      no reference gene and so is the unannotated class.
     genome.fa         chrEX, matching both GTFs base for base.
     proteome.fa       the reference proteins, UniProt-style with GN=.
     tpm.tsv           one abundance per gene.
@@ -78,7 +78,7 @@ def main():
     # complement, and its exon 1 is the RIGHTMOST block.
     demo2_genomic = np_.revcomp(demo2_cds)
 
-    # ---- the intergenic ORF ---------------------------------------------
+    # ---- the unannotated ORF ---------------------------------------------
     inter_prot = "M" + rp(60)
     inter_nt = nt(inter_prot)
 
@@ -103,7 +103,7 @@ def main():
     g.append(demo1_cds[:150])                    # 1001-1150  DEMO1 exon 1
     # An ORF inside DEMO1's intron, at 1201-1290. It overlaps no reference
     # EXON but sits inside the gene span, so it is the test case for
-    # --intergenic-vs: excluded in gene mode, included in exon mode. This is
+    # --unannotated-vs: excluded in gene mode, included in exon mode. This is
     # the TE case, where an intronic copy is as novel as an intergenic one.
     intronic_prot = "M" + rp(29)
     intronic_nt = nt(intronic_prot)
@@ -125,11 +125,11 @@ def main():
     g.append((linc_nt + filler(300))[:150])      # 4001-4150  lincRNA exon 1
     g.append(filler(150))                        # 4151-4300
     g.append(filler(150))                        # 4301-4450  lincRNA exon 2
-    # The intergenic transcript has to sit more than --intergenic-pad
+    # The intergenic transcript has to sit more than --unannotated-pad
     # (default 1 kb) away from every annotated gene, or it is treated as a
-    # possible unannotated end of its neighbour rather than as intergenic.
+    # possible unannotated end of its neighbour rather than as a locus of its own.
     g.append(filler(1150))                       # 4451-5600
-    g.append((inter_nt + filler(300))[:300])     # 5601-5900  intergenic
+    g.append((inter_nt + filler(300))[:300])     # 5601-5900  unannotated
     g.append(filler(1100))                       # 5901-7000
     genome = "".join(g)
     assert len(genome) == 7000, len(genome)
@@ -181,7 +181,7 @@ def main():
     for s, e in d2:
         asm += gtfline("chrEX", "exon", s, e, "-", "MSTRG.2.1", "DEMO2")
     asm += gtfline("chrEX", "exon", 5601, 5900, "+", "MSTRG.3.1", "MSTRG.1")
-    # inside DEMO1's intron: reached only by --intergenic-vs exon
+    # inside DEMO1's intron: reached only by --unannotated-vs exon
     asm += gtfline("chrEX", "exon", 1201, 1450, "+", "MSTRG.4.1", "TE_INTRON")
     w("assembled.gtf", asm)
 

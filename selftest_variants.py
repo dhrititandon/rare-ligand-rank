@@ -264,15 +264,15 @@ def main():
 
         both, _ = classes([])
         check("by default the GTF gives both the junction and the "
-              "intergenic class",
-              both == {"novel_junction", "novel_intergenic"}, f"{both}")
+              "unannotated class",
+              both == {"novel_junction", "unannotated"}, f"{both}")
         only_ig, _ = classes(["--no-junction"])
-        check("--no-junction leaves the intergenic class alone",
-              only_ig == {"novel_intergenic"}, f"{only_ig}")
-        only_j, _ = classes(["--no-intergenic"])
-        check("--no-intergenic leaves the junction class alone",
+        check("--no-junction leaves the unannotated class alone",
+              only_ig == {"unannotated"}, f"{only_ig}")
+        only_j, _ = classes(["--no-unannotated"])
+        check("--no-unannotated leaves the junction class alone",
               only_j == {"novel_junction"}, f"{only_j}")
-        nc, rnc = classes(["--no-junction", "--no-intergenic", "--noncoding",
+        nc, rnc = classes(["--no-junction", "--no-unannotated", "--noncoding",
                            "--noncoding-biotypes", "lincRNA,lncRNA",
                            "--noncoding-genes", os.path.join(EX, "tpm.tsv")])
         check("the non-coding class survives the six-frame check, because a "
@@ -282,7 +282,7 @@ def main():
         # The lincRNA ORF carries one 9mer planted from frame +3 of DEMO1's
         # coding transcript. Excluding lincRNA transcripts from the haystack
         # must not switch the check off for that one.
-        nc_x, rx = classes(["--no-junction", "--no-intergenic", "--noncoding",
+        nc_x, rx = classes(["--no-junction", "--no-unannotated", "--noncoding",
                             "--noncoding-biotypes", "lincRNA,lncRNA",
                             "--noncoding-genes", os.path.join(EX, "tpm.tsv"),
                             "--sixframe-exclude-biotypes", "lincRNA,lncRNA"])
@@ -311,9 +311,9 @@ def main():
               "kept with in_reference_sixframe=yes" in (rnc.stderr if rnc
                                                         else ""))
 
-    # ---- intergenic measured against genes or against exons -------------
+    # ---- the unannotated class measured against genes or against exons -------------
     with tempfile.TemporaryDirectory() as d:
-        def intergenic_transcripts(mode):
+        def unannotated_transcripts(mode):
             out = os.path.join(d, f"ig_{mode}.tsv")
             r = subprocess.run(
                 [sys.executable, os.path.join(HERE, "novel_peptides.py"),
@@ -325,19 +325,19 @@ def main():
                  os.path.join(EX, "reference_transcripts.fa"),
                  "--reference-check", "sixframe", "--lengths", "9",
                  "--alleles", "HLA-A*02:01", "--no-junction",
-                 "--intergenic-vs", mode, "--intergenic-pad", "0",
+                 "--unannotated-vs", mode, "--unannotated-pad", "0",
                  "--out", out], capture_output=True, text=True)
             if r.returncode != 0 or not os.path.exists(out):
                 return set(), r
             return ({x["transcript"] for x in
                      csv.DictReader(open(out), delimiter="\t")
-                     if x["origin"] == "novel_intergenic"}, r)
+                     if x["origin"] == "unannotated"}, r)
 
-        g_t, _ = intergenic_transcripts("gene")
-        e_t, _ = intergenic_transcripts("exon")
-        check("--intergenic-vs gene excludes a locus inside an intron",
+        g_t, _ = unannotated_transcripts("gene")
+        e_t, _ = unannotated_transcripts("exon")
+        check("--unannotated-vs gene excludes a locus inside an intron",
               g_t == {"MSTRG.3.1"}, f"{sorted(g_t)}")
-        check("--intergenic-vs exon includes it, because it overlaps no "
+        check("--unannotated-vs exon includes it, because it overlaps no "
               "reference exon",
               e_t == {"MSTRG.3.1", "MSTRG.4.1"}, f"{sorted(e_t)}")
 

@@ -1,25 +1,16 @@
 # rare-ligand-rank
 
 Turn an assembled transcriptome, or a repeat/TE annotation, into a ranked
-shortlist of **novel** HLA
-class-I peptide candidates: sequence the reference proteome does not contain
-anywhere. The point is to decide which candidates are worth taking into the
-lab, which to order for tetramer or multimer staining, and which to chase by
-targeted mass spectrometry.
+shortlist of **novel** HLA class-I peptide candidates: sequence the reference
+proteome does not contain anywhere. The point is to decide which candidates are
+worth taking into the lab — which to order for tetramer or multimer staining,
+and which to chase by targeted mass spectrometry.
 
-You supply a GTF, and a per-sample VCF if you are also quantifying mutations.
-Every candidate is cross-referenced against the reference proteome and against
-a six-frame translation of the reference transcripts before it is scored.
-
-Five classes, each a different way of being absent from the reference:
-
-| class | where it comes from |
-| --- | --- |
-| `novel_junction` | a splice junction in your GTF that the annotation does not have |
-| `novel_intergenic` | an ORF in a transcript that overlaps no reference gene |
-| `noncoding_orf` | an ORF in an annotated non-coding transcript (lincRNA, antisense, retained intron, pseudogene), which has no annotated protein, so nothing else reaches it |
-| `novel_variant` | a peptide spanning a somatic variant from `--vcf`: substitution, in-frame indel, or the whole novel tail a frameshift creates |
-| `fusion` | a peptide spanning a gene fusion from `--fusions` (Arriba or STAR-Fusion). A GTF carries one chromosome per transcript, so an interchromosomal fusion cannot be written in one; a same-strand readthrough between neighbours shows up in `novel_junction` already |
+You supply a GTF, plus a per-sample VCF or a fusion call set if you are also
+quantifying mutations or fusions. Every candidate is cross-referenced against
+the reference proteome and against a six-frame translation of the reference
+transcripts before it is scored, so a peptide that survives is not merely
+unannotated: it is absent from every frame of the reference transcriptome.
 
 Candidates are scored on HLA binding, antigen generation, transcript abundance
 and predicted mass-spec detectability, each in its own column. Every run writes
@@ -29,40 +20,126 @@ spectrometry would miss, and one that ignores it.
 **It does not predict immunogenicity.** Nothing here says whether a T cell will
 respond, and no column should be read that way.
 
-Full documentation, including what each output file means, the caveats that
-change how a ranking should be read, and third-party licences:
-**[DOCUMENTATION.txt](DOCUMENTATION.txt)** and
-**[THIRD_PARTY.md](THIRD_PARTY.md)**.
+## The five candidate classes
 
-## Install, once
+Each is a different way of being absent from the reference.
+
+| class | flag | where it comes from | needs |
+| --- | --- | --- | --- |
+| `novel_junction` | `--novel-junctions` | a splice junction in your GTF that the annotation does not have | GTF (**on by default**) |
+| `unannotated` | `--unannotated` | an ORF in a transcript that overlaps no reference **exon**: intergenic loci, loci inside introns, and retained introns | GTF (**on by default**) |
+| `noncoding_orf` | `--lincrna` | an ORF in a transcript the reference GTF labels lincRNA or lncRNA. It is annotated, so no other class reaches it, and it carries no annotated protein | reference GTF |
+| `novel_variant` | `--novel-variant` | a peptide spanning a somatic variant: substitution, in-frame indel, or the whole novel tail a frameshift creates | `--vcf` |
+| `fusion` | `--fusions FILE` | a peptide spanning a gene fusion (Arriba or STAR-Fusion). A GTF carries one chromosome per transcript, so an interchromosomal fusion cannot be written in one; a same-strand readthrough between neighbours shows up in `novel_junction` already | `--fusions` |
+
+`--fusions FILE` supplies the calls and turns the class on. To get fusions and
+nothing else, add the bare `--fusion` flag as well, since passing a file alone
+leaves the two defaults in place.
+
+Pass no class flag and you get `novel_junction` and `unannotated`, plus
+`novel_variant` if you gave `--vcf` and `fusion` if you gave `--fusions`. Pass
+any class flag and you get exactly those.
+
+Two extras: `--noncoding` is `--lincrna` widened to antisense, retained intron,
+processed transcript and the pseudogenes; `--ref-only` is the opposite of all of
+them, tiling the reference proteome for the expressed genes as a baseline of
+ordinary self peptides.
+
+## What happens to your data
+
+```
+  your GTF          reference GTF        genome FA        VCF / fusions
+      │                   │                  │             (optional)
+      └─────────┬─────────┘                  │                  │
+                ▼                            │                  │
+      ┌──────────────────────┐               │                  │
+      │ 1. GENERATE          │◀──────────────┴──────────────────┘
+      │    novel junctions   │
+      │    unannotated ORFs  │   abundance table (--tpm), or a sample
+      │    lincRNA ORFs      │   matrix selected down by group (--matrix)
+      │    variant peptides  │
+      │    fusion peptides   │
+      └──────────┬───────────┘
+                 │  peptides, with transcript, frame and flanks
+                 ▼
+      ┌──────────────────────┐
+      │ 2. NOVELTY CHECK     │   a) reference proteome: drop any peptide in it
+      │                      │   b) six-frame translation of the reference
+      │                      │      transcripts: drop junction/unannotated
+      │                      │      hits; record variant/fusion hits in
+      │                      │      in_reference_sixframe
+      └──────────┬───────────┘
+                 │  only sequence absent from the reference
+                 ▼
+      ┌──────────────────────┐
+      │ 3. GENERATION TERMS  │   proteasomal cleavage (ProteaSMM, NetCleave),
+      │                      │   signal-peptide origin, ERAP1 trimming
+      └──────────┬───────────┘
+                 ▼
+      ┌──────────────────────┐
+      │ 4. SCORE             │   MHCflurry presentation + abundance weight
+      │                      │   + the detectability model (logistic + CNN)
+      └──────────┬───────────┘
+                 ▼
+      ┌──────────────────────┐
+      │ 5. RANK, TWICE       │   score_blindspot = term × (1 − p_detect) × w
+      │                      │   score_presence  = term × w
+      └──────────┬───────────┘
+                 ▼
+       ranked_*.tsv, top50_*_<class>.tsv, run_report.txt, MANIFEST.txt
+```
+
+## Install
+
+### System prerequisites
+
+| | |
+| --- | --- |
+| OS | Linux or macOS. Not tested on Windows; WSL works. |
+| Python | 3.9 or newer, with `venv`. On a cluster, `module load python/3.11` or similar first. |
+| Compilers | none. Everything installs from wheels. |
+| Network | needed **once**, for pip and a ~200 MB MHCflurry model download. On a cluster run `setup.sh` on a login node, not inside a batch job. |
+| Disk | about 6 GB for the virtual environment and 200 MB for the models, both inside the clone. |
+| Memory | 4 GB for the example data; 32–48 GB for a human run with `--build-sixframe` or a TE annotation. |
+| Optional | NetCleave (your own checkout, `--netcleave-repo`) and SignalP 6.0 (`--signalp`). Neither is bundled; without them the run still completes, with those columns blank. |
+
+### Setup
 
 ```bash
+git clone git@github.com:dhrititandon/rare-ligand-rank.git
+cd rare-ligand-rank
 bash setup.sh
 ```
 
-Creates `.venv/`, installs MHCflurry, numpy and pandas, downloads the MHCflurry
-models, and runs both self-test suites. Needs outbound network once, for a
-~200 MB model download; on a cluster run it on a login node. Both suites must
-pass before a real run:
+`setup.sh` creates `.venv/`, installs MHCflurry, numpy and pandas, downloads the
+MHCflurry 2.0 models and runs all three self-test suites. It takes 10–20
+minutes, most of it pip resolving TensorFlow. All three suites must pass before
+a real run:
 
 ```bash
 python selftest_novel.py          # 54 checks, junction and ORF generation
-python selftest_variants.py       # 43 checks, variants, fusions, novelty check
+python selftest_variants.py       # 44 checks, variants, fusions, novelty check
 python tool/scripts/selftest.py   # 28 checks, the scoring model
 ```
 
-## Run
+Then, in every shell that runs the pipeline:
 
 ```bash
 source .venv/bin/activate
+export MHCFLURRY_DOWNLOADS_DIR=$PWD/.mhcflurry
 ```
 
-### On the example dataset, first
+## Command examples
+
+All of them assume the activated venv. Run the pipeline once per sample:
+alleles, variants and abundances are per-patient.
+
+### Start on the example dataset
 
 `examples/` holds a miniature genome, annotation, assembly, abundance table,
 VCF and fusion call that are consistent with each other by construction. The
 whole pipeline runs on them in seconds, so you can see the outputs before
-pointing it at real data:
+pointing it at real data.
 
 ```bash
 python run_pipeline.py \
@@ -71,8 +148,6 @@ python run_pipeline.py \
     --genome          examples/genome.fa \
     --proteome        examples/proteome.fa \
     --tpm             examples/tpm.tsv \
-    --vcf             examples/variants.vcf \
-    --fusions         examples/fusions.tsv \
     --sixframe-fasta  examples/reference_transcripts.fa \
     --alleles         "HLA-A*02:01" \
     --out-dir         example_run
@@ -81,181 +156,289 @@ python run_pipeline.py \
 See [examples/README.md](examples/README.md) for what each file is and which
 answer it is meant to produce.
 
-### On your own data
+### 1. Novel splice junctions
 
 ```bash
 python run_pipeline.py \
+    --novel-junctions \
     --gtf             assembled.gtf \
-    --reference-gtf   gencode.annotation.gtf.gz \
+    --reference-gtf   gencode.v50.annotation.gtf.gz \
     --genome          GRCh38.primary_assembly.genome.fa.gz \
     --proteome        UP000005640_9606.fasta.gz \
     --tpm             tpm.tsv \
-    --vcf             sample.vcf \
+    --known-junctions normals_junctions.tsv \
     --alleles         "HLA-A*02:01,HLA-B*07:02" \
     --patient         SAMPLE_ID \
     --build-sixframe \
-    --known-junctions normals_junctions.tsv \
-    --out-dir         run_SAMPLE_ID
+    --out-dir         run_junctions
 ```
 
-`--vcf` and `--fusions` are optional. Without them you get the three GTF-based
-classes; with them you get four or five.
+`--known-junctions` subtracts junctions seen in normal tissue. Without it the
+class is novel versus the annotation, not tumour-specific. Add
+`--in-frame-only` to drop frameshift junctions.
 
-With a mutant and a control instead of one abundance column, replace `--tpm`
-with a sample matrix and two groups:
+### 2. Unannotated transcription (including TE-derived)
 
 ```bash
 python run_pipeline.py \
-    --matrix    tpm_matrix.tsv \
-    --group     WT=sampleA,sampleC \
-    --group     Mut=sampleD,sampleE \
-    --test Mut --reference WT \
-    --selection unique \
-    ...
+    --unannotated \
+    --unannotated-vs  exon \
+    --unannotated-pad 0 \
+    --min-orf-aa      30 \
+    --gtf             GRCh38_GENCODE_rmsk_TE.gtf \
+    --reference-gtf   gencode.v50.annotation.gtf.gz \
+    --genome          GRCh38.p14.genome.fa \
+    --proteome        UP000005640_9606.fasta.gz \
+    --tpm             te_tpm.tsv \
+    --alleles         "HLA-A*02:01,HLA-B*44:03" \
+    --patient         SAMPLE_ID \
+    --build-sixframe \
+    --max-candidates  500000 \
+    --out-dir         run_unannotated
 ```
 
-From a list of candidate peptides you already have, skipping generation:
+`--unannotated-vs exon` with `--unannotated-pad 0` is the definition you want
+for repeats and TEs: anything transcribed from somewhere the annotation does not
+call exonic, intronic copies included. `--unannotated-vs gene` is the older,
+narrower rule — no reference gene span at all — which excludes everything
+intronic. Say which one you used; they give very different numbers.
+
+For a TE count matrix, convert to TPM first, because repeat features differ in
+length by orders of magnitude:
 
 ```bash
-python rank_candidates.py --input your_candidates.tsv --out-dir results
+python counts_to_tpm.py --counts te_counts.tsv \
+    --gtf GRCh38_GENCODE_rmsk_TE.gtf --feature exon --out te_tpm.tsv
 ```
 
-Run it once per sample: alleles, variants and abundances are per-patient.
+### 3. lincRNA ORFs
 
-### As a Claude skill
+```bash
+python run_pipeline.py \
+    --lincrna \
+    --gtf             assembled.gtf \
+    --reference-gtf   gencode.v50.annotation.gtf.gz \
+    --genome          GRCh38.primary_assembly.genome.fa.gz \
+    --proteome        UP000005640_9606.fasta.gz \
+    --tpm             tpm.tsv \
+    --noncoding-genes tpm.tsv \
+    --alleles         "HLA-A*02:01" \
+    --patient         SAMPLE_ID \
+    --build-sixframe \
+    --out-dir         run_lincrna
+```
 
-`SKILL.md` is a Claude skill. Save it to your Claude skills, clone this
-repository somewhere a shell can reach, run `setup.sh` once, then ask Claude to
-run the pipeline and give it the path. It works anywhere Claude has a shell.
+The class is restricted to the genes in `--tpm` unless `--noncoding-genes` says
+otherwise, because tiling every lincRNA in GENCODE is tens of millions of
+peptides. Enabling it also leaves lincRNA transcripts out of the six-frame
+haystack: an ORF peptide from a lincRNA is in a frame of that same transcript by
+construction, so with it in the haystack the check could only ever say yes.
 
-## Parameters
+### 4. Somatic variants
 
-Every flag of `run_pipeline.py`, grouped. `python run_pipeline.py --help`
-prints the same list.
+```bash
+python run_pipeline.py \
+    --novel-variant \
+    --vcf             sample.vcf \
+    --sample          TUMOR_1 \
+    --reference-gtf   gencode.v50.annotation.gtf.gz \
+    --genome          GRCh38.primary_assembly.genome.fa.gz \
+    --proteome        UP000005640_9606.fasta.gz \
+    --tpm             tpm.tsv \
+    --alleles         "HLA-A*02:01" \
+    --patient         SAMPLE_ID \
+    --build-sixframe \
+    --out-dir         run_variants
+```
 
-### Inputs
+The reference CDS is rebuilt from `--genome`, the ALT allele substituted, and
+every peptide touching the change emitted. The REF allele is checked against the
+genome, so a VCF from another build is refused rather than mistranslated.
+Synonymous changes drop out by themselves at the proteome check.
 
-| flag | meaning |
+### 5. Gene fusions
+
+```bash
+python run_pipeline.py \
+    --fusion \
+    --fusions         fusions.tsv \
+    --fusion-format   auto \
+    --min-fusion-confidence high \
+    --reference-gtf   gencode.v50.annotation.gtf.gz \
+    --genome          GRCh38.primary_assembly.genome.fa.gz \
+    --proteome        UP000005640_9606.fasta.gz \
+    --tpm             tpm.tsv \
+    --alleles         "HLA-A*02:01" \
+    --patient         SAMPLE_ID \
+    --build-sixframe \
+    --out-dir         run_fusions
+```
+
+Arriba's `fusions.tsv` or STAR-Fusion's coding-effect table, decided from the
+header. Only windows straddling the join are emitted; a frameshift fusion is
+tiled to the new stop.
+
+### 6. Annotated baseline
+
+```bash
+python run_pipeline.py \
+    --ref-only --top-genes 200 \
+    --proteome UP000005640_9606.fasta.gz \
+    --tpm tpm.tsv --alleles "HLA-A*02:01" --out-dir run_baseline
+```
+
+Ordinary self peptides from the most abundant genes, to compare the novel
+rankings against.
+
+### 7. Treatment versus control
+
+With several samples in two groups instead of one abundance column, replace
+`--tpm` with a sample matrix and let the pipeline select transcripts first.
+
+```bash
+python run_pipeline.py \
+    --matrix            tpm_matrix.tsv \
+    --group             WT=CAL27,FADU,DET562 \
+    --group             Mut_KO=BICR78,SKN3,SCC4,CAL27_KO,DET562_KO \
+    --test              Mut_KO \
+    --reference         WT \
+    --selection         unique \
+    --min-group-samples 2 \
+    --highlight-on      BICR78 \
+    --highlight-any     CAL27_KO,DET562_KO \
+    --unannotated --unannotated-vs exon --unannotated-pad 0 \
+    --gtf             GRCh38_GENCODE_rmsk_TE.gtf \
+    --reference-gtf   gencode.v50.annotation.gtf.gz \
+    --genome          GRCh38.p14.genome.fa \
+    --proteome        UP000005640_9606.fasta.gz \
+    --alleles         "HLA-A*02:01,HLA-B*44:03" \
+    --patient         BICR78 \
+    --build-sixframe \
+    --out-dir         run_mut_vs_wt
+```
+
+`--selection unique` keeps transcripts on in `--test` and off in `--reference`;
+`differential` keeps those higher in `--test` by `--min-log2fc`; `either` is the
+union. `--highlight-on` and `--highlight-any` mark a subset — here, transcripts
+on in BICR78 *and* in at least one KO line — without filtering it, as a
+`highlight` column on every candidate row.
+
+## Output columns
+
+Everything lands in `--out-dir`. The tables you probably want are
+`top50_blindspot.tsv` (overall), `top50_blindspot_<class>.tsv` (one per class
+present), the `top50_presence_*` equivalents without the MS penalty, and
+`run_report.txt` for what was dropped and why. `*_noseqnet.tsv` copies are the
+logistic model alone, without the CNN.
+
+### Identity and provenance
+
+| column | meaning |
 | --- | --- |
-| `--gtf` `GTF` | your assembled GTF (StringTie, Scallop, …) |
-| `--reference-gtf` `REFERENCE_GTF` | GENCODE/Ensembl annotation GTF |
-| `--genome` `GENOME` | genome FASTA matching both GTFs |
-| `--proteome` `PROTEOME` **(required)** | reference proteome FASTA, UniProt style with GN= in the headers. Used both for the annotated candidates and for the reference check. |
-| `--tpm` `TPM` | TSV/CSV with a gene column and a TPM column. Not needed when `--matrix` and `--group` are given: the selection step writes it. |
-| `--alleles` `ALLELES` **(required)** | comma-separated, MHCflurry nomenclature |
-| `--patient` `PATIENT` | label for every row |
-| `--out-dir` `OUT_DIR` | directory for every output of this run (default run1). Created if it does not exist. |
+| `rank` | position in this table, 1 = top |
+| `patient` | the `--patient` label |
+| `peptide` | the candidate peptide |
+| `hla_allele` | the allele this row was scored for; a peptide appears once per allele |
+| `gene` | gene symbol the peptide came from |
+| `origin` | which candidate class: `novel_junction`, `unannotated`, `noncoding_orf`, `novel_variant`, `fusion`, `annotated` |
+| `transcript` | the transcript ID the peptide came from |
+| `chrom` | chromosome |
+| `junction` | the junction's coordinates, for the junction class |
+| `strand` | `+` or `-` |
+| `frame` | reading frame the peptide was translated in |
+| `frame_support` | how the frame is justified: `reference_cds` (agrees with the annotated CDS), `alt_frame` (a different frame of a coding transcript), `de_novo_orf` (an ORF found from scratch) |
+| `biotype` | transcript biotype from the reference GTF |
+| `n_flank`, `c_flank` | the flanking residues either side, for the cleavage models. Blank when only one side is known |
+| `junction_offset_in_peptide` | how many residues into the peptide the junction falls |
+| `orf_id` | identifier of the de novo ORF, matching `novel_orfs.faa` |
+| `in_reference_sixframe` | 1 if the peptide also occurs in a six-frame translation of the reference. For variants and fusions this is recorded rather than dropped, because a frameshift tail is an alternative frame of the reference by construction |
+| `peptide_start` | position of the peptide within its source protein or ORF |
+| `peptide_occurrences` | how many times the peptide occurs in that source |
 
-### Reference checks and normals
+### Abundance and group selection
 
-| flag | meaning |
+| column | meaning |
 | --- | --- |
-| `--sixframe-fasta` `SIXFRAME_FASTA` | nucleotide FASTA for the six-frame reference check. Use the reference TRANSCRIPTOME, not the genome: six frames of the whole genome contain every novel peptide you are looking for, including the real ones, so checking against it drops everything. |
-| `--build-sixframe` | build the transcript FASTA for the six-frame check from `--reference-gtf` and `--genome`, instead of supplying `--sixframe-fasta`. Written to the output directory and reused if it is already there. A few minutes on GRCh38; downloading the GENCODE transcript FASTA is faster, but this guarantees it matches the GTF you are diffing against. |
-| `--sixframe-exclude-biotypes` `BIOTYPES` | transcript biotypes to leave OUT of the six-frame haystack. Set automatically to the non-coding biotypes in play when `--noncoding` or `--lincrna` is given: an ORF peptide from an annotated lincRNA is in a frame of that same transcript by construction, so with it in the haystack the check can only say yes. Leave those transcripts out and a hit means what it should, that the peptide is in a frame of some *other* reference transcript, and the row is dropped like any other. |
-| `--sixframe-include-noncoding` | keep non-coding transcripts in the haystack anyway. Hits are then recorded in `in_reference_sixframe` rather than dropping the row, because they say nothing. |
-| `--known-junctions` `KNOWN_JUNCTIONS` | junctions seen in normal tissue, to subtract. Without this the novel-junction class is novel versus the annotation, not tumour-specific. |
-| `--junction-coords` `{intron1,bed,exon}` | coordinate convention of `--known-junctions` (default intron1: STAR, regtools and GTEx). The run prints what fraction of reference junctions your file covers; if that is low, this is wrong. |
+| `tpm` | transcript abundance used for the weight |
+| `group` | which `--group` the row's transcript was selected for |
+| `selection` | why it was selected: `unique` or `differential` |
+| `log2fc` | log2(test mean / reference mean), with `--pseudocount` added to both |
+| `highlight` | 1 if the transcript satisfied `--highlight-on` and `--highlight-any` |
 
-### Which candidate classes are produced
+The last four appear only in matrix mode.
 
-Give none of these and you get the default: novel junctions and intergenic
-ORFs, plus the variant class if you passed `--vcf` and the fusion class if you
-passed `--fusions`. Give any of them and you get exactly those.
+### HLA binding and presentation
 
-| flag | meaning |
+| column | meaning |
 | --- | --- |
-| `--noveljunctions` | peptides spanning a splice junction that is in your GTF and not in the reference annotation. |
-| `--intergenic` | ORFs in assembled transcripts that overlap no reference gene. |
-| `--noncoding` | ORFs in annotated non-coding transcripts (lincRNA, antisense, retained intron, processed transcript, pseudogenes). They are in the annotation, so no other class reaches them, and they have no annotated protein. Restricted to the genes in your `--tpm` table unless you override it, because tiling every lincRNA in GENCODE is tens of millions of peptides. |
-| `--lincrna` | the non-coding class narrowed to lincRNA and lncRNA biotypes only. |
-| `--novelmut` | peptides spanning a somatic variant from `--vcf`: substitutions, in-frame indels, and the whole novel tail a frameshift creates. Implied by `--vcf` when no other class flag is given. |
-| `--fusion` | peptides spanning a gene fusion from `--fusions`. Implied by `--fusions` when no other class flag is given. |
-| `--ref-only` | the opposite of all of the above: tile the reference proteome for the expressed genes and produce no novel class at all. Use it for a baseline of ordinary self peptides to compare the novel ones against. |
-| `--noncoding-genes` `NONCODING_GENES` | gene symbols to restrict the non-coding class to (default: the genes in `--tpm`) |
-| `--noncoding-biotypes` `NONCODING_BIOTYPES` | comma-separated transcript biotypes for the non-coding class. Default: lincRNA, antisense, retained_intron, processed_transcript and the pseudogene classes. |
+| `rl_best_allele` | the allele giving the strongest prediction for this peptide |
+| `rl_affinity_nM` | MHCflurry predicted binding affinity, lower is tighter |
+| `rl_affinity_percentile` | that affinity's rank among random peptides for the allele, lower is better |
+| `rl_p_bind` | affinity mapped to a 0–1 probability of binding |
+| `rl_processing_score` | MHCflurry's antigen-processing score, C-terminal cleavage from the flanks |
+| `rl_presentation_score` | MHCflurry's presentation score: binding and processing combined. The default `--binding-term` |
 
-### Somatic variants and fusions
+### Antigen generation
 
-| flag | meaning |
+| column | meaning |
 | --- | --- |
-| `--vcf` `VCF` | per-sample VCF of somatic variants. Turns on the variant class: the reference CDS is rebuilt from `--genome`, the ALT allele substituted, and every peptide touching the change emitted. The REF allele is checked against the genome, so a VCF from another build is refused rather than mistranslated. |
-| `--sample` `SAMPLE` | which sample column of a multi-sample VCF to read. Variants genotyped 0/0 or ./. there are skipped. |
-| `--keep-filtered` | translate variants whose FILTER is not PASS as well (default: PASS and '.' only) |
-| `--fusions` `FUSIONS` | a fusion caller's output: Arriba's fusions.tsv or STAR-Fusion's coding-effect table. |
-| `--fusion-format` `{auto,arriba,starfusion}` | default auto, decided from the header |
-| `--min-fusion-confidence` `{low,medium,high}` | Arriba only: drop calls below this confidence |
-| `--drop-sixframe` | for the variant and fusion classes, whose source transcripts are coding and so cannot be left out of the haystack, drop peptides that also occur in a six-frame translation of the reference instead of recording them in the `in_reference_sixframe` column. Off by default: a frameshift tail is an alternative frame of the reference by construction, so dropping those removes exactly the peptides the class exists to find. No normal cell translates that frame, because no normal cell carries the frameshift. |
+| `proc_netcleave` | NetCleave C-terminal cleavage score, blank without `--netcleave-repo` |
+| `proc_netchop_cterm`, `proc_netchop_20s` | NetChop 3.1 scores: the MHC-ligand-trained C-terminal network and the 20S in-vitro constitutive digest network. Blank when NetChop is not available |
+| `proteasmm_const`, `proteasmm_immuno` | ProteaSMM digest scores for the constitutive and immunoproteasome |
+| `proteasmm_immuno_minus_const`, `proc_immuno_minus_const` | the difference: positive means the immunoproteasome favours this cut |
+| `erap1_activity_used` | the ERAP1 activity assumed, from `--erap1` or the population average |
+| `erap1_trim` | predicted N-terminal trimming of this peptide |
+| `erap1_cterm_substrate` | how good an ERAP1 substrate the N-extended precursor is, from its C-terminal residue: 1.0 hydrophobic, 0.5 other, 0.0 charged. Reported separately from `erap1_trim` so it informs a reading without reordering the panel |
+| `signal_peptide` | 1 if the peptide lies inside a predicted or annotated signal peptide |
+| `signal_peptide_source` | where that call came from: UniProt, SignalP, or the bundled model |
+| `has_transmembrane` | 1 if the source protein has a transmembrane segment |
+| `sp_region_origin` | where the peptide sits relative to the signal peptide: `signal`, `mature`, or `unknown` when the protein has no annotation |
+| `secretory_route` | 1 when `sp_region_origin` is `signal`, i.e. the peptide itself comes from inside the signal peptide |
+| `cterm_constraint_applies` | 0 only for signal-peptide-derived rows, where the C-terminal cleavage constraint is lifted; 1 otherwise |
 
-### How candidates are tiled
+### Detectability and the final scores
 
-| flag | meaning |
+| column | meaning |
 | --- | --- |
-| `--lengths` `LENGTHS` | peptide lengths to generate, comma-separated (default 9). 8, 10 and 11 are scored but far less well supported by the model's evidence. |
-| `--min-tpm` `MIN_TPM` | ignore genes below this abundance (default 1.0). Also the threshold for a transcript to count as ON in group selection. |
-| `--top-genes` `TOP_GENES` | with `--ref-only`, how many of the most abundant genes to tile (default 100). Runtime is roughly linear in it. |
-| `--in-frame-only` | keep only junction peptides whose frame agrees with the reference CDS (frame_support = reference_cds), dropping frameshift junctions. |
-| `--intergenic-vs` `{gene,exon}` | what an assembled transcript must not overlap to count as intergenic. `gene` (default): no reference gene span, so a locus inside an intron is excluded, because an intronic transcript is usually an unannotated piece of its host gene. `exon`: no reference exon, so intronic loci count as well. Use `exon` for repeat and TE annotation, where a novel TE-derived transcript means one outside everything annotated as exonic, intronic copies included. |
-| `--intergenic-pad` `BP` | how far a transcript must be from every reference feature to count as intergenic (default 1000). Lower it for repeat annotation, where loci sit close to genes by nature; 0 means "does not overlap". |
-| `--min-orf-aa` `MIN_ORF_AA` | shortest de novo ORF, in amino acids, that the intergenic and non-coding classes will tile (default 20). |
-| `--flank-width` `FLANK_WIDTH` | residues of flanking context emitted either side of a peptide, for the cleavage models (default 8). A peptide with only one flank known is scored without flanks, because a half-known flank inflates the processing score as badly as an empty one. |
-
-### Selecting transcripts by sample group
-
-| flag | meaning |
-| --- | --- |
-| `--matrix` `MATRIX` | abundance matrix, one row per gene or transcript and one column per sample. Replaces `--tpm`. |
-| `--group` `NAME=s1,s2` | a sample group, e.g. `--group` Mut=sampleD,sampleE. Give it twice. Names must match the matrix header. |
-| `--test` `TEST` | the group to select IN, e.g. Mut |
-| `--reference` `REFERENCE` | the group to select AGAINST, e.g. WT |
-| `--selection` `{differential,unique,either}` | differential: higher in `--test` by `--min-log2fc`. unique: on in `--test` and off in `--reference`. either: the union. |
-| `--min-log2fc` `MIN_LOG2FC` | differential mode: smallest log2(test/reference) that counts (default 1.0, a doubling). |
-| `--max-off-tpm` `MAX_OFF_TPM` | unique mode: a transcript counts as OFF in the reference only if every reference sample is at or below this (default 0.5). |
-| `--min-group-samples` `MIN_GROUP_SAMPLES` | unique mode: how many `--test` samples must be on. Default all of them. |
-| `--highlight-on` `SAMPLE` | mark selected transcripts that are ON in this sample. Repeat for several; all must be on. The mark reaches every candidate row as a `highlight` column, so you can pull that subset out of the ranked tables. It marks, it does not filter. |
-| `--highlight-any` `S1,S2` | and at least one of these must be on as well, for "present in my line of interest and in at least one other". |
-| `--pseudocount` `PSEUDOCOUNT` | added to both group means before the ratio, so a zero denominator cannot give an infinite fold change (default 1.0 TPM). Raise it to be more conservative about low-abundance transcripts. |
-
-### Antigen generation terms
-
-| flag | meaning |
-| --- | --- |
-| `--processing-terms` | annotate candidates with the antigen-generation columns before ranking: proteasomal cleavage, signal-peptide origin and ERAP1 trimming. Implied by any of the four options below. |
-| `--no-processing-terms` | skip the antigen-generation step entirely. |
-| `--netcleave-repo` `NETCLEAVE_REPO` | path to your own NetCleave checkout, for the cleavage score. Not bundled: the paper states the code is open source but names no licence and the repository has no LICENSE file, so you supply it rather than having it redistributed to you. |
-| `--proteasmm` `PROTEASMM` | ProteaSMM matrices (bundled). Gives the matched constitutive / immunoproteasome digest pair and their difference. Needs no download, so the generation step runs by default. |
-| `--no-proteasmm` | skip the ProteaSMM pair. |
-| `--uniprot-signal` `UNIPROT_SIGNAL` | UniProt signal-peptide and transmembrane annotation (bundled) |
-| `--signalp` `SIGNALP` | SignalP 6.0 prediction_results.txt, for ORFs that are not in UniProt: the novel and non-coding classes. Without it those rows have no signal-peptide call and keep the cleavage constraint on. |
-| `--orf-proteins` `ORF_PROTEINS` | FASTA of de novo ORF proteins keyed by orf_id, for placing a signal-peptide call inside the ORF. Defaults to the novel_orfs.faa this run writes, so you only need it when you bring your own. |
-| `--no-signal-prediction` | do not predict signal peptides for the de novo ORFs. Those rows then keep the cleavage constraint, which is the conservative direction. |
-| `--signal-threshold` `SIGNAL_THRESHOLD` | probability above which the bundled model calls a signal peptide. Default 0.9 because a positive call lifts the cleavage constraint and so pushes a row up the ranking: a false positive costs more than a miss. |
-| `--erap1` `ERAP1` | TSV of patient, rs30187, rs27044. Without it the population-average activity is used for everyone. |
-
-### Scoring and output
-
-| flag | meaning |
-| --- | --- |
-| `--binding-term` `{p_bind,presentation,composite}` | what stands for 'can be presented at all'. presentation (default): MHCflurry's presentation score, affinity with C-terminal cleavage already folded in. p_bind: binding affinity alone. composite: affinity and a separate cleavage score, blended by `--weights`. |
-| `--weights` `WEIGHTS` | MHC and cleavage weights for `--binding-term` composite |
-| `--expression-cap` `EXPRESSION_CAP` | TPM at which the abundance term saturates. Default 'none': keep the whole range, normalised by the highest TPM in `--tpm`, which is a property of that table and so the same in every run against it. Give a positive number to reinstate a ceiling. |
-| `--expression-denominator` `EXPRESSION_DENOMINATOR` | with `--expression-cap` none, the TPM that normalises the abundance term. Default: the highest TPM in `--tpm`, which is a property of your expression table and so identical in every run against it. Give a number to fix it across different tables too. |
-| `--top` `TOP` | rows per top-N table (default 50) |
-| `--max-candidates` `N` | stop before scoring if the candidate table is larger than this, rather than starting a run that will not finish. 0 (default) means no limit. Worth setting on a cluster: repeat annotation tiled in six frames can reach tens of millions of peptides. |
-| `--ensemble-only` | write only the logistic+CNN ensemble tables, skipping the logistic-only (_noseqnet) copies. |
+| `rl_p_detect` | **the detectability model's output: the probability that mass spectrometry would detect this peptide if it were presented.** Not a probability that it is presented, and not immunogenicity |
+| `rl_tpm`, `rl_gene` | the abundance and gene the scorer actually used, after joining |
+| `rl_expression_weight` | abundance mapped to a 0–1 weight |
+| `rl_expression_denominator` | the TPM that normalised it (the highest in `--tpm` by default) |
+| `score_term` | the "can be presented at all" term, chosen by `--binding-term` |
+| `term_source` | which term that was: `presentation`, `p_bind` or `composite` |
+| `score_presence` | `score_term × rl_expression_weight`. Rank by this for what is most likely present |
+| `score_blindspot` | `score_term × (1 − rl_p_detect) × rl_expression_weight`. Rank by this for what MS would most likely miss |
+| `rl_blind_spot_score` | the scorer's own blind-spot ranking, before `--binding-term` is applied |
+| `rl_ms_bias_gap` | `rl_p_bind` minus the processing score: positive means binding outruns processing, which is where MS under-reports |
+| `rl_tesla_gate` | 1 if the peptide clears the TESLA thresholds: affinity under 34 nM and TPM above 33 |
+| `rl_seen_in_peptidome` | 1 if the peptide is in the bundled observed-peptidome set. For a novel class that is a red flag: it should not have been seen before |
 
 ## Helper scripts
 
 | script | what it does |
 | --- | --- |
-| `make_transcriptome.py` | builds the six-frame reference FASTA from `--reference-gtf` and `--genome`, if you would rather have it as a file than use `--build-sixframe` |
-| `known_junctions.py` | builds a normals junction panel from a GTEx `.gct` file or from your own STAR `SJ.out.tab` files |
-| `select_abundance.py` | the group selection step on its own, if you want the selected transcript table without running the pipeline |
+| `make_transcriptome.py` | builds the six-frame reference FASTA from `--reference-gtf` and `--genome`, as a file instead of `--build-sixframe` |
+| `known_junctions.py` | builds a normals junction panel from a GTEx `.gct` or your own STAR `SJ.out.tab` files |
+| `select_abundance.py` | the group selection step on its own |
 | `rank_candidates.py` | scoring and ranking only, for a candidate table you already have |
-| `counts_to_tpm.py` | converts a raw count matrix to TPM using feature lengths from a GTF. Needed for TE and repeat count tables, which are counts however the header is labelled, and whose features differ in length by orders of magnitude |
-| `variant_peptides.py` | the variant class on its own, for a VCF you want to translate without running the pipeline |
-| `fusion_peptides.py` | the fusion class on its own, for an Arriba or STAR-Fusion table |
-| `examples/make_examples.py` | rebuilds the example dataset, and documents how every example file was constructed |
+| `counts_to_tpm.py` | converts a raw count matrix to TPM using feature lengths from a GTF |
+| `variant_peptides.py` | the variant class on its own |
+| `fusion_peptides.py` | the fusion class on its own |
+| `examples/make_examples.py` | rebuilds the example dataset, and documents how every file was constructed |
 | `run_slurm.sh` | a worked SLURM submission script |
 
-Each takes `--help`.
+Each takes `--help`, and `python run_pipeline.py --help` prints every flag with
+its meaning.
+
+## As a Claude skill
+
+`SKILL.md` is a Claude skill. Save it to your Claude skills, clone this
+repository somewhere a shell can reach, run `setup.sh` once, then ask Claude to
+run the pipeline and give it the path.
+
+## More
+
+**[DOCUMENTATION.txt](DOCUMENTATION.txt)** — the full flag reference, what each
+output file contains, and the caveats that change how a ranking should be read.
+**[THIRD_PARTY.md](THIRD_PARTY.md)** — third-party models, their licences and
+how to cite them.

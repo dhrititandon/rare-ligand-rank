@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>rare-ligand-rank — non-canonical HLA class-I candidates from RNA-seq</title>
-<meta name="description" content="A pipeline that turns an assembled transcriptome into ranked HLA class-I peptide candidates from novel splice junctions, intergenic ORFs and non-coding ORFs.">
+<meta name="description" content="A pipeline that turns an assembled transcriptome into ranked HLA class-I peptide candidates from novel splice junctions, unannotated ORFs and lincRNA ORFs.">
 <style>
   :root {
     --bg: #ffffff;
@@ -87,7 +87,7 @@
   <h1>rare-ligand-rank</h1>
   <p class="lede">From an assembled transcriptome to a ranked shortlist of HLA
   class-I peptide candidates, including the ones that canonical pipelines never
-  look at: novel splice junctions, intergenic ORFs and non-coding ORFs.</p>
+  look at: novel splice junctions, unannotated ORFs and lincRNA ORFs.</p>
 </header>
 
 <div class="note">
@@ -169,9 +169,11 @@ ignores it.</p>
     rather than all three frames being emitted blindly.</p>
   </div>
   <div>
-    <h3>novel_intergenic</h3>
-    <p>ORFs from assembled transcripts that overlap no reference gene. All
-    frames are called from scratch, because there is no annotated frame to
+    <h3>unannotated</h3>
+    <p>ORFs from transcripts that overlap no reference <em>exon</em>:
+    intergenic loci, loci inside introns, and retained introns. Anything
+    transcribed from somewhere the annotation does not call exonic. All frames
+    are called from scratch, because there is no annotated frame to
     inherit.</p>
   </div>
   <div>
@@ -345,7 +347,7 @@ between them is a tendency, not a measurement of proteasome form.</p>
   <li><strong>Never pass the genome as <code>--sixframe-fasta</code>.</strong>
   Six frames of the genome contain every peptide there could be, so the check
   drops everything. Use the transcriptome, or <code>--build-sixframe</code>.</li>
-  <li><strong>An intergenic or non-coding ORF is a hypothesis.</strong> Nothing
+  <li><strong>An unannotated or lincRNA ORF is a hypothesis.</strong> Nothing
   here shows it is translated; that takes Ribo-seq. These are predicted ORFs,
   not novel proteins.</li>
   <li><strong>TPM, not raw counts.</strong> Counts are not length-normalised,

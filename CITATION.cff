@@ -7,8 +7,6 @@ message: >-
   NetCleave and ProteaSMM.
 type: software
 authors:
-  - given-names: FIXME
-    family-names: FIXME
-    orcid: FIXME
-repository-code: FIXME
-license: FIXME
+  - given-names: Dhriti
+    family-names: Tandon
+repository-code: https://github.com/dhrititandon/rare-ligand-rank
