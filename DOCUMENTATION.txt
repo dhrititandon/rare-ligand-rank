@@ -714,10 +714,8 @@ LICENCES AND CITATION
 
 Third-party components, licences and what you must cite
 
-Nothing in this repository requires an academic licence to run. That is a
-design constraint, not an accident: every component that would have needed one
-was either replaced or left out. Licence states below were checked on
-2026-12-17 against each project's own repository, not from memory.
+Nothing in this repository requires an academic licence to run. Licence states below were 
+checked on 2026-12-17 against each project's own repository, not from memory.
 
 Summary
 
@@ -753,10 +751,6 @@ Summary
       Bundled here: no, installed by setup.sh
       Restriction that matters: none
 
-
-One entry needs a decision rather than an acknowledgement: your own licence
-for this repository, which does not exist yet. NetCleave needs one question
-answered, which does not block use.
 
 NetCleave: stated open source, no licence named
 
@@ -833,18 +827,3 @@ The fitted models in this repository
 tool/data/detectability_model.json and tool/data/seqnet_model.json are the
 logistic regression and the sequence CNN. tool/data/detectability_train.tsv
 is the training table they were fitted on.
-
-Making the repository public publishes the weights and the 3,463 training
-peptides along with the code. Whether that is appropriate depends on the terms
-of the peptidome datasets the training table was assembled from, and on
-whether you want the weights out before your own paper. The performance
-figures are already withheld from the model JSONs, which is not the same as
-the weights being withheld. A private repository defers the question rather
-than answering it.
-
-Licence
-
-The repository has no LICENSE file. Until it does, the default applies:
-nobody who clones it has permission to use, modify or redistribute it,
-whatever the README says. CITATION.cff records the author and the repository
-URL and deliberately names no licence, because that choice is not made yet.
