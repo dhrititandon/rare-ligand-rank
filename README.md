@@ -446,3 +446,10 @@ run the pipeline and give it the path.
 writes `run_report.txt` and `MANIFEST.txt` describing what it did and what it
 dropped. **[THIRD_PARTY.md](THIRD_PARTY.md)** lists the third-party models,
 their licences and how to cite them.
+
+## Licence
+
+MIT, in [LICENSE](LICENSE). You may use, modify and redistribute this code,
+commercially included, as long as the copyright notice stays with it. The
+licence covers this repository only; the third-party models it calls carry
+their own terms, listed in [THIRD_PARTY.md](THIRD_PARTY.md).

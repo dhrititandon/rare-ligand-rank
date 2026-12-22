@@ -16,9 +16,8 @@ was either replaced or left out. Licence states below were checked on
 | Signal-peptide model | fitted here from UniProt | yes | attribution, as above |
 | numpy, pandas | BSD-3-Clause | no, installed by `setup.sh` | none |
 
-One entry needs a decision rather than an acknowledgement: **your own licence
-for this repository**, which does not exist yet. NetCleave needs one question
-answered, which does not block use.
+This repository is MIT licensed; see `LICENSE` and the Licence section at the
+end. NetCleave needs one question answered, which does not block use.
 
 ## NetCleave: stated open source, no licence named
 
@@ -165,9 +164,8 @@ datasets it was assembled from.
 
 ## Licence
 
-The repository has no LICENSE file. A public repository without one is still
-all rights reserved: anyone may view and fork it on GitHub, but nobody has
-permission to use, modify or redistribute it, whatever this README says.
-`CITATION.cff` records the author and the repository URL and names no licence,
-because that choice has not been made yet. Adding a LICENSE file is the one
-step that makes the code usable by the people who can now see it.
+This repository is MIT licensed; the text is in `LICENSE` and `CITATION.cff`
+records it. Anyone may use, modify and redistribute the code, commercially
+included, provided the copyright notice travels with it. The licence covers
+what is in this repository, not the third-party components listed above, each
+of which carries its own terms.
