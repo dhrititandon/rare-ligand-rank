@@ -51,18 +51,30 @@ def main(argv):
         v = r[ycol].strip().lower()
         lab[r[key]] = 1 if v in ("1", "true", "yes", "positive", "immunogenic") else 0
 
-    pairs, missing = [], 0
+    pairs, missing, unranked = [], 0, 0
     for r in scored:
         p = r.get("peptide")
-        if p in lab:
-            pairs.append((float(r["blind_spot_score"]), lab[p]))
-        else:
+        if p not in lab:
             missing += 1
+            continue
+        # A row whose source gene has no abundance data is written with an
+        # empty blind_spot_score and left unranked, by design — see "When a
+        # gene's abundance is unknown" in the README. There is no score to
+        # evaluate, so it cannot enter the AUC. It is counted and reported
+        # rather than dropped silently, because it changes the denominator.
+        raw = (r.get("blind_spot_score") or "").strip()
+        if not raw:
+            unranked += 1
+            continue
+        pairs.append((float(raw), lab[p]))
 
     n_pos = sum(y for _, y in pairs)
     print(f"matched {len(pairs)} peptides "
           f"({n_pos} immunogenic / {len(pairs) - n_pos} not); "
           f"{missing} scored peptides absent from the truth table")
+    if unranked:
+        print(f"{unranked} matched peptides were unranked (abundance unknown "
+              f"for their gene) and are excluded from the AUC")
     if len(pairs) < 20:
         print("too few matched peptides to evaluate")
         return 1
