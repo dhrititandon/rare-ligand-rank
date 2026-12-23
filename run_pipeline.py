@@ -465,6 +465,18 @@ def main():
     sel.add_argument("--min-group-samples", type=int, default=0,
                      help="unique mode: how many --test samples must be on. "
                           "Default all of them.")
+    sel.add_argument("--id-column", metavar="COLUMN",
+                     help="which column of --matrix identifies a row. By "
+                          "default the first of transcript_id, transcript, "
+                          "target_id, gene_symbol, gene, gene_name, symbol, "
+                          "gene_id, name, id, feature that the matrix has, "
+                          "so a transcript-level table is keyed on the "
+                          "transcript and a gene-level one on the gene. If "
+                          "that column has repeated values the run stops and "
+                          "names the alternatives, because collapsing rows "
+                          "onto a repeated id discards data; pass the "
+                          "repeating column here to accept the collapse "
+                          "deliberately.")
     sel.add_argument("--highlight-on", action="append", default=[],
                      metavar="SAMPLE",
                      help="mark selected transcripts that are ON in this "
@@ -630,6 +642,7 @@ def main():
                 "--pseudocount", str(a.pseudocount),
                 "--min-samples", str(a.min_group_samples),
                 "--out", selected,
+                *(["--id-column", a.id_column] if a.id_column else []),
                 "--stats", os.path.join(a.out_dir, "selection_stats.tsv"),
                 "--report", os.path.join(a.out_dir, "selection_report.txt")]
         for g in a.group:
@@ -645,10 +658,16 @@ def main():
         subprocess.run(scmd, check=True)
         a.tpm = selected
         with open(selected) as fh:
-            for r in csv.DictReader(fh, delimiter="\t"):
-                selection[r["gene_symbol"]] = (r.get("selection", ""),
-                                               r.get("log2fc", ""),
-                                               r.get("highlight", ""))
+            rdr = csv.DictReader(fh, delimiter="\t")
+            # The selection step names this column after whichever column it
+            # keyed the matrix on -- transcript_id for a transcript-level
+            # matrix, gene_symbol for a gene-level one -- so read it by
+            # position rather than by a fixed name.
+            idcol = (rdr.fieldnames or ["gene_symbol"])[0]
+            for r in rdr:
+                selection[r[idcol]] = (r.get("selection", ""),
+                                       r.get("log2fc", ""),
+                                       r.get("highlight", ""))
         log(f"  the abundance table is now {selected}, so --min-tpm and the "
             f"abundance weighting apply to the selected transcripts only")
     elif not a.tpm:

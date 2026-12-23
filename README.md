@@ -327,6 +327,31 @@ on in Treatment_1 and in at least one other treatment sample — useful for
 mutant and knockout genomic contexts. The mark does not filter: it arrives as
 a `highlight` column on every candidate row.
 
+#### Which column identifies a row
+
+`--id-column` names the column of `--matrix` that identifies a row. By default
+it is the first of `transcript_id`, `transcript`, `target_id`, `gene_symbol`,
+`gene`, `gene_name`, `symbol`, `gene_id`, `name`, `id`, `feature` that the
+matrix has, so a transcript-level table is keyed on the transcript and a
+gene-level one on the gene.
+
+This matters because a transcript-level matrix usually carries a gene column
+too. Keying it on the gene lands every transcript of a gene on one key and
+discards all but one row, and quantified fusion junctions are the worst case:
+many junctions of one gene pair share a symbol, so a whole junction set
+becomes a single row.
+
+If the chosen column has repeated values the run **stops** and names the
+alternatives with their repeat counts, rather than overwrite rows silently.
+Pass `--id-column` to resolve it — including the repeating column itself, if
+collapsing is genuinely what you want, in which case the last row of each
+repeated id wins and every collapse is logged. A gene-level table with two
+genes sharing a symbol is a real case of this.
+
+The selected abundance table (`selected_abundance.tsv`) names its first
+column after whichever column was keyed on, and the rest of the pipeline
+follows that, so a transcript-keyed run stays transcript-keyed throughout.
+
 ## Output columns
 
 Everything lands in `--out-dir`. The tables you probably want are

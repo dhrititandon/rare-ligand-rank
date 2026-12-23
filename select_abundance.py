@@ -69,32 +69,36 @@ def log(msg):
     print(msg, file=sys.stderr)
 
 
-GENE_KEYS = ("gene_symbol", "gene", "gene_name", "symbol", "gene_id",
-             "transcript", "transcript_id", "target_id", "name", "id",
-             "feature")
+# Candidate id columns, most specific first. transcript_id leads because a
+# transcript-level matrix is the finer-grained input and usually carries a
+# gene column too: keying such a table on the gene column lands every
+# transcript of a gene on one key and discards all but one row. A gene-level
+# matrix has no transcript column, so it falls through to gene_symbol as
+# before.
+ID_KEYS = ("transcript_id", "transcript", "target_id", "gene_symbol", "gene",
+           "gene_name", "symbol", "gene_id", "name", "id", "feature")
 
 
 def choose_id_column(path, delim, cols, forced=None):
     """Pick the id column, and refuse to collapse rows onto a repeated id.
 
-    GENE_KEYS lists gene_symbol before transcript_id, which is right for a
-    gene-level matrix and wrong for a transcript-level one that also carries a
-    gene column: every transcript of a gene lands on one key and all but one
-    row is discarded. Quantified fusion junctions are the worst case, because
-    many junctions of one gene pair share a symbol, so a whole junction set
-    becomes a single row.
+    ID_KEYS puts transcript_id first, so a transcript-level matrix is keyed on
+    the transcript even when it also carries a gene column. Keying such a
+    table on the gene column lands every transcript of a gene on one key and
+    discards all but one row; quantified fusion junctions are the worst case,
+    because many junctions of one gene pair share a symbol, so a whole
+    junction set becomes a single row. A gene-level matrix has no transcript
+    column and falls through to gene_symbol.
 
-    The id column decides what every number downstream is about, so it is not
-    guessed around. Candidates are counted for repeats and, if the chosen one
-    repeats, the run stops and names the alternatives. `--id-column` then says
-    which to use, including the repeating one if collapsing really is what
-    you want. Switching columns automatically would be worse than stopping:
-    `--out` is keyed by this column and `run_pipeline.py --tpm` matches it on
-    gene symbol, so quietly handing back Ensembl ids would break the next step
-    instead of this one.
+    The id column decides what every number downstream is about, so it is
+    never guessed around beyond that order. Candidates are counted for
+    repeats and, if the chosen one repeats, the run stops and names the
+    alternatives rather than silently overwriting rows. `--id-column` then
+    says which to use, including the repeating one if collapsing really is
+    what you want.
     """
     low = {c.strip().lower(): c for c in cols}
-    candidates = [low[k] for k in GENE_KEYS if k in low] or [cols[0]]
+    candidates = [low[k] for k in ID_KEYS if k in low] or [cols[0]]
     if forced is not None:
         match = low.get(forced.strip().lower())
         if match is None:
@@ -275,9 +279,11 @@ def main():
                          "conservative about low-abundance transcripts.")
     ap.add_argument("--id-column",
                     help="which column identifies a row. By default the "
-                         "first of gene_symbol, gene, gene_name, symbol, "
-                         "gene_id, transcript, transcript_id, target_id, "
-                         "name, id, feature that the matrix has. If that "
+                         "first of transcript_id, transcript, target_id, "
+                         "gene_symbol, gene, gene_name, symbol, gene_id, "
+                         "name, id, feature that the matrix has, so a "
+                         "transcript-level table is keyed on the transcript "
+                         "and a gene-level one on the gene. If that "
                          "column has repeated values the run stops and names "
                          "the alternatives, because collapsing rows onto a "
                          "repeated id discards data: a transcript-level "
@@ -406,8 +412,11 @@ def main():
 
     with open(a.out, "w", newline="") as fh:
         w = csv.writer(fh, delimiter="\t", lineterminator="\n")
-        w.writerow(["gene_symbol", "tpm", "selection", "log2fc",
-                    "highlight"])
+        # The header carries the id column's real name, not a fixed
+        # "gene_symbol": a transcript-keyed table labelled gene_symbol is a
+        # lie about its own contents, and run_pipeline.py's --tpm reader
+        # accepts transcript_id just as well.
+        w.writerow([gcol, "tpm", "selection", "log2fc", "highlight"])
         for key, tm, sel, lfc, hl in out_rows:
             w.writerow([key, f"{tm:.4f}", sel, f"{lfc:.4f}", hl])
     log(f"wrote {a.out} ({len(out_rows):,} of {len(rows):,} transcripts, "
