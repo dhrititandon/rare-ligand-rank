@@ -194,7 +194,7 @@ In rough order of value:
 ## Validating it
 
 ```bash
-python $SKILL/scripts/selftest.py                  # 13 checks, offline
+python $SKILL/scripts/selftest.py                  # 28 checks, offline
 python -m rareligand.cli --alleles "HLA-A*02:01" \
   --peptides    $SKILL/testdata/melanoma_a0201_candidates.txt \
   --gene-map    $SKILL/testdata/melanoma_a0201_genemap.tsv \
