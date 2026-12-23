@@ -69,12 +69,76 @@ def log(msg):
     print(msg, file=sys.stderr)
 
 
-GENE_KEYS = ("gene_symbol", "gene", "gene_name", "symbol", "gene_id",
-             "transcript", "transcript_id", "target_id", "name", "id",
-             "feature")
+# Candidate id columns, most specific first. transcript_id leads because a
+# transcript-level matrix is the finer-grained input and usually carries a
+# gene column too: keying such a table on the gene column lands every
+# transcript of a gene on one key and discards all but one row. A gene-level
+# matrix has no transcript column, so it falls through to gene_symbol as
+# before.
+ID_KEYS = ("transcript_id", "transcript", "target_id", "gene_symbol", "gene",
+           "gene_name", "symbol", "gene_id", "name", "id", "feature")
 
 
-def read_matrix(path):
+def choose_id_column(path, delim, cols, forced=None):
+    """Pick the id column, and refuse to collapse rows onto a repeated id.
+
+    ID_KEYS puts transcript_id first, so a transcript-level matrix is keyed on
+    the transcript even when it also carries a gene column. Keying such a
+    table on the gene column lands every transcript of a gene on one key and
+    discards all but one row; quantified fusion junctions are the worst case,
+    because many junctions of one gene pair share a symbol, so a whole
+    junction set becomes a single row. A gene-level matrix has no transcript
+    column and falls through to gene_symbol.
+
+    The id column decides what every number downstream is about, so it is
+    never guessed around beyond that order. Candidates are counted for
+    repeats and, if the chosen one repeats, the run stops and names the
+    alternatives rather than silently overwriting rows. `--id-column` then
+    says which to use, including the repeating one if collapsing really is
+    what you want.
+    """
+    low = {c.strip().lower(): c for c in cols}
+    candidates = [low[k] for k in ID_KEYS if k in low] or [cols[0]]
+    if forced is not None:
+        match = low.get(forced.strip().lower())
+        if match is None:
+            sys.exit(f"--id-column {forced!r} is not a column of {path}. "
+                     f"Columns: {', '.join(cols)}")
+        return match
+
+    dup = {c: 0 for c in candidates}
+    seen = {c: set() for c in candidates}
+    with opener(path) as fh:
+        for r in csv.DictReader(fh, delimiter=delim):
+            for c in candidates:
+                key = (r.get(c) or "").strip()
+                if not key:
+                    continue
+                if key in seen[c]:
+                    dup[c] += 1
+                else:
+                    seen[c].add(key)
+    chosen = candidates[0]
+    if dup[chosen] == 0:
+        return chosen
+
+    unique = [c for c in candidates if dup[c] == 0]
+    detail = ", ".join(f"'{c}' ({dup[c]:,} repeats)" if dup[c]
+                       else f"'{c}' (unique)" for c in candidates)
+    hint = (f"Pass --id-column {unique[0]!r} to key on that instead"
+            if unique else
+            "No candidate column is unique, so this matrix has no usable "
+            "identifier as it stands")
+    sys.exit(
+        f"{path}: the id column '{chosen}' has {dup[chosen]:,} repeated "
+        f"values, so {dup[chosen]:,} rows would be collapsed onto other rows "
+        f"and silently discarded. Refusing to guess.\n"
+        f"  candidate id columns: {detail}\n"
+        f"  {hint}, or pass --id-column {chosen!r} to accept the collapse "
+        f"deliberately (the last row of each repeated id wins).")
+
+
+def read_matrix(path, id_column=None):
     """-> (id_column_name, [sample names], {id: {sample: value}})."""
     with opener(path) as fh:
         head = fh.readline()
@@ -82,12 +146,13 @@ def read_matrix(path):
     if delim is None:
         sys.exit(f"{path}: could not tell the delimiter from the header line")
     with opener(path) as fh:
+        cols = [c for c in (csv.DictReader(fh, delimiter=delim).fieldnames
+                            or []) if c is not None]
+    if not cols:
+        sys.exit(f"{path}: no header line")
+    gcol = choose_id_column(path, delim, cols, id_column)
+    with opener(path) as fh:
         rdr = csv.DictReader(fh, delimiter=delim)
-        cols = [c for c in (rdr.fieldnames or []) if c is not None]
-        if not cols:
-            sys.exit(f"{path}: no header line")
-        low = {c.strip().lower(): c for c in cols}
-        gcol = next((low[k] for k in GENE_KEYS if k in low), cols[0])
         samples = [c for c in cols if c != gcol]
         rows = {}
         for r in rdr:
@@ -101,10 +166,12 @@ def read_matrix(path):
                     vals[s] = float(v)
                 except (TypeError, ValueError):
                     vals[s] = None
-            # Last row wins for a repeated id, but say so rather than hide it.
+            # Only reachable when --id-column deliberately names a
+            # repeating column, which choose_id_column spells out. Last row
+            # wins there, but say so for every collapse rather than hide it.
             if key in rows:
-                log(f"  WARNING: '{key}' appears more than once in --matrix; "
-                    f"keeping the last row")
+                log(f"  WARNING: '{key}' appears more than once in --matrix "
+                    f"under id column '{gcol}'; keeping the last row")
             rows[key] = vals
     return gcol, samples, rows
 
@@ -210,6 +277,20 @@ def main():
                          "zero denominator does not give an infinite fold "
                          "change. Default 1.0 TPM. A larger value is more "
                          "conservative about low-abundance transcripts.")
+    ap.add_argument("--id-column",
+                    help="which column identifies a row. By default the "
+                         "first of transcript_id, transcript, target_id, "
+                         "gene_symbol, gene, gene_name, symbol, gene_id, "
+                         "name, id, feature that the matrix has, so a "
+                         "transcript-level table is keyed on the transcript "
+                         "and a gene-level one on the gene. If that "
+                         "column has repeated values the run stops and names "
+                         "the alternatives, because collapsing rows onto a "
+                         "repeated id discards data: a transcript-level "
+                         "matrix that also carries gene_symbol is the usual "
+                         "case. Pass the repeating column here to accept the "
+                         "collapse deliberately; the last row of each "
+                         "repeated id then wins")
     ap.add_argument("--out", required=True,
                     help="single-column abundance table for --tpm: the "
                          "selected transcripts with their test-group mean")
@@ -233,7 +314,7 @@ def main():
     ap.add_argument("--report", help="what was selected and why")
     a = ap.parse_args()
 
-    gcol, samples, rows = read_matrix(a.matrix)
+    gcol, samples, rows = read_matrix(a.matrix, a.id_column)
     log(f"{len(rows):,} rows, {len(samples)} sample columns in {a.matrix}")
     groups = parse_groups(a.group, samples)
     names = list(groups)
@@ -331,8 +412,11 @@ def main():
 
     with open(a.out, "w", newline="") as fh:
         w = csv.writer(fh, delimiter="\t", lineterminator="\n")
-        w.writerow(["gene_symbol", "tpm", "selection", "log2fc",
-                    "highlight"])
+        # The header carries the id column's real name, not a fixed
+        # "gene_symbol": a transcript-keyed table labelled gene_symbol is a
+        # lie about its own contents, and run_pipeline.py's --tpm reader
+        # accepts transcript_id just as well.
+        w.writerow([gcol, "tpm", "selection", "log2fc", "highlight"])
         for key, tm, sel, lfc, hl in out_rows:
             w.writerow([key, f"{tm:.4f}", sel, f"{lfc:.4f}", hl])
     log(f"wrote {a.out} ({len(out_rows):,} of {len(rows):,} transcripts, "

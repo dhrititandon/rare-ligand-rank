@@ -292,7 +292,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 mhcflurry-downloads fetch models_class1_presentation
 
-# 2. self test - 13 checks, no network
+# 2. self test - 28 checks, no network
 python scripts/selftest.py
 
 # 3. score the shipped benchmark: 280 A*02:01 melanoma peptides
