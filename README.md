@@ -279,6 +279,21 @@ Arriba's `fusions.tsv` or STAR-Fusion's coding-effect table, decided from the
 header. Only windows straddling the join are emitted; a frameshift fusion is
 tiled to the new stop.
 
+**Abundance for a fusion** comes from the junction's own row in `--tpm` or
+`--matrix` when there is one. A junction is looked up as
+`GENE1--GENE2|breakpoint1|breakpoint2`, which is the `orf_id` on every fusion
+candidate; a quantifier that tags its rows, as `FUS|GENE1--GENE2|bp1|bp2`, is
+matched too. Quantify the junctions and each one weights its own peptides,
+which matters because two junctions of one gene pair encode different peptides
+and often differ in abundance by orders of magnitude.
+
+Only when the table has no row for the junction does the fallback apply: the
+higher TPM of the two partner genes, on the grounds that the transcript exists
+if either promoter is firing. That is an argument about presence and not about
+quantity — a fusion at 5 TPM beside a partner at 7,000 is not a transcript at
+7,000 — so prefer a junction-level table where you have one, and check
+`rl_tpm` to see which was used.
+
 ### 6. Annotated baseline
 
 ```bash

@@ -209,9 +209,106 @@ def main():
                   for x in frows))
         check("fusion peptides carry both gene names",
               all(x["gene"] == "DEMO1--DEMO2" for x in frows))
-        check("a fusion takes the higher TPM of its two partners",
+        check("a fusion falls back to the higher TPM of its two partners when "
+              "the table has no row for the junction",
               all(x["tpm"] == "84.2" for x in frows),
               f"{sorted({x['tpm'] for x in frows})}")
+
+        # ---- the junction's own abundance beats the partner fallback ------
+        # Two junctions of one gene pair encode different peptides and can
+        # differ in abundance by orders of magnitude, so a row for the
+        # junction must win over the partner genes.
+        OID = "DEMO1--DEMO2|chrEX:1150|chrEX:3100"
+
+        def fusion_tpms(table_rows, name):
+            """Run the class against an abundance table and return its tpms."""
+            p = os.path.join(d, name)
+            with open(p, "w") as fh:
+                fh.write("transcript_id\ttpm\n")
+                for k, v in table_rows:
+                    fh.write(f"{k}\t{v}\n")
+            out = os.path.join(d, name + ".out")
+            r = subprocess.run(
+                [sys.executable, os.path.join(HERE, "fusion_peptides.py"),
+                 "--fusions", os.path.join(EX, "fusions.tsv"),
+                 "--proteome", os.path.join(EX, "proteome.fa"),
+                 "--alleles", "HLA-A*02:01", "--expression", p,
+                 "--lengths", "9", "--out", out],
+                capture_output=True, text=True)
+            if r.returncode != 0:
+                return None, r
+            return sorted({x["tpm"] for x in
+                           csv.DictReader(open(out), delimiter="\t")}), r
+
+        partners = [("DEMO1", "84.2"), ("DEMO2", "31.7")]
+        got, _ = fusion_tpms([(OID, "7.5")] + partners, "abund_junction.tsv")
+        check("the junction's own row is used instead of either partner",
+              got == ["7.5"], f"{got}")
+
+        got, _ = fusion_tpms([("FUS|" + OID, "9.25")] + partners,
+                             "abund_tagged.tsv")
+        check("a quantifier's tagged junction id is matched too",
+              got == ["9.25"], f"{got}")
+
+        got, _ = fusion_tpms([("X|" + OID, "1.5"), ("Y|" + OID, "2.5")]
+                             + partners, "abund_ambiguous.tsv")
+        check("two tagged ids claiming one junction are not resolved "
+              "arbitrarily; the partner fallback applies",
+              got == ["84.2"], f"{got}")
+
+        got, _ = fusion_tpms([(OID, "7.5")], "abund_nopartners.tsv")
+        check("the junction's row is enough on its own, with no partner rows",
+              got == ["7.5"], f"{got}")
+
+        # the id column is read by position, so a transcript_id-keyed table
+        # works where insisting on 'gene_symbol' left every row empty
+        gl = os.path.join(d, "abund_genelevel.tsv")
+        with open(gl, "w") as fh:
+            fh.write("gene_symbol\ttpm\nDEMO1\t84.2\nDEMO2\t31.7\n")
+        out = os.path.join(d, "abund_genelevel.out")
+        subprocess.run(
+            [sys.executable, os.path.join(HERE, "fusion_peptides.py"),
+             "--fusions", os.path.join(EX, "fusions.tsv"),
+             "--proteome", os.path.join(EX, "proteome.fa"),
+             "--alleles", "HLA-A*02:01", "--expression", gl,
+             "--lengths", "9", "--out", out],
+            capture_output=True, text=True)
+        check("a gene-level table keyed on gene_symbol still works",
+              sorted({x["tpm"] for x in
+                      csv.DictReader(open(out), delimiter="\t")}) == ["84.2"])
+
+        # ---- the alias map itself ----------------------------------------
+        sys.path.insert(0, HERE)
+        from fusion_peptides import untagged_fusion_keys
+        check("an un-tagged alias is registered for a tagged fusion id",
+              untagged_fusion_keys({"FUS|A--B|c1:1|c2:2": 1.0})
+              == {"A--B|c1:1|c2:2": "FUS|A--B|c1:1|c2:2"})
+        check("an alias that is already a key of its own is left alone",
+              untagged_fusion_keys({"FUS|A--B|c1:1|c2:2": 1.0,
+                                    "A--B|c1:1|c2:2": 2.0}) == {})
+        check("an alias two tagged ids would both claim is dropped",
+              untagged_fusion_keys({"X|A--B|c1:1|c2:2": 1.0,
+                                    "Y|A--B|c1:1|c2:2": 2.0}) == {})
+        check("a plain gene symbol produces no alias",
+              untagged_fusion_keys({"DEMO1": 1.0, "A--B": 2.0}) == {})
+
+        # ---- the scorer's abundance key ----------------------------------
+        # Keying on the gene symbol alone gave every junction of a pair the
+        # most abundant junction's weight.
+        from rank_candidates import abundance_key
+        check("the junction is folded into the scorer's abundance key",
+              abundance_key("MYB--NFIB", "chr6:1|chr9:2")
+              == "MYB--NFIB|chr6:1|chr9:2")
+        check("a row with no junction keys on the gene alone",
+              abundance_key("TP53", "") == "TP53")
+        check("a key that already carries the junction is not doubled",
+              abundance_key("A--B|chr1:1|chr2:2", "chr1:1|chr2:2")
+              == "A--B|chr1:1|chr2:2")
+        check("no gene means no key, junction or not",
+              abundance_key("", "chr1:1|chr2:2") == "")
+        check("two junctions of one pair get different abundance keys",
+              abundance_key("A--B", "chr1:1|chr2:2")
+              != abundance_key("A--B", "chr1:9|chr2:2"))
         # STAR-Fusion's format, built here from the same fusion
         sf = os.path.join(d, "starfusion.tsv")
         with open(sf, "w") as fh:

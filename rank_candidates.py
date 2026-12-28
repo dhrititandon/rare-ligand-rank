@@ -160,6 +160,36 @@ def split_alleles(cell: str):
     return uniq
 
 
+def abundance_key(gene: str, junction: str) -> str:
+    """The key the abundance map is built on for one candidate row.
+
+    That map keeps the larger value when two rows share a key, so the key has
+    to be as fine-grained as the abundance is. A gene symbol is right for most
+    classes. It is wrong for fusions: two junctions of one gene pair both read
+    `GENE1--GENE2`, they encode different peptides, and their abundances can
+    differ by orders of magnitude, so keying on the symbol gives every
+    junction of the pair the largest one's weight. Fold the junction in when
+    the row names one.
+
+    The row's own `gene` column is untouched, so output and display are
+    unchanged; only what the weight is looked up under changes.
+
+    >>> abundance_key("MYB--NFIB", "chr6:135517140|chr9:14088325")
+    'MYB--NFIB|chr6:135517140|chr9:14088325'
+    >>> abundance_key("TP53", "")
+    'TP53'
+    >>> abundance_key("", "chr1:1|chr2:2")
+    ''
+    >>> abundance_key("A--B|chr1:1|chr2:2", "chr1:1|chr2:2")
+    'A--B|chr1:1|chr2:2'
+    """
+    g = (gene or "").strip()
+    jn = str(junction or "").strip()
+    if not g or not jn or jn in g:
+        return g
+    return f"{g}|{jn}"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -276,8 +306,10 @@ def main():
         key = str(r.get(cols["patient"], "ALL")).strip() if "patient" in cols else "ALL"
         nf = str(r.get(cols["n_flank"], "")).strip().upper() if "n_flank" in cols else ""
         cf = str(r.get(cols["c_flank"], "")).strip().upper() if "c_flank" in cols else ""
+        akey = abundance_key(g, r.get("junction", ""))
         groups.setdefault(key, []).append({"row": i, "peptide": pep, "alleles": al,
-                                           "gene": g, "tpm": tpm, "orig": r,
+                                           "gene": g, "abundance_key": akey,
+                                           "tpm": tpm, "orig": r,
                                            "n_flank": nf, "c_flank": cf})
     print(f"{sum(len(v) for v in groups.values()):,} usable candidates in "
           f"{len(groups)} group(s); {len(dropped)} dropped", file=sys.stderr)
@@ -335,19 +367,22 @@ def main():
                     fh.write("\n".join(alleles) + "\n")
                 cmd = [sys.executable, TOOL, "--peptides", pf, "--alleles", af,
                        "--out", os.path.join(td, "scored.tsv")]
-                have_expr = any(it["gene"] and it["tpm"] is not None for it in items)
+                have_expr = any(it["abundance_key"] and it["tpm"] is not None
+                                for it in items)
                 if have_expr:
                     gm = os.path.join(td, "gene_map.tsv")
                     with open(gm, "w") as fh:
                         fh.write("peptide\tgene_symbol\n")
                         for it in items:
-                            if it["gene"]:
-                                fh.write(f"{it['peptide']}\t{it['gene']}\n")
+                            if it["abundance_key"]:
+                                fh.write(f"{it['peptide']}\t"
+                                         f"{it['abundance_key']}\n")
                     ex = os.path.join(td, "expr.tsv")
                     seen = {}
                     for it in items:
-                        if it["gene"] and it["tpm"] is not None:
-                            seen[it["gene"]] = max(seen.get(it["gene"], 0.0), it["tpm"])
+                        if it["abundance_key"] and it["tpm"] is not None:
+                            seen[it["abundance_key"]] = max(
+                                seen.get(it["abundance_key"], 0.0), it["tpm"])
                     with open(ex, "w") as fh:
                         fh.write("gene_symbol\ttpm\n")
                         for g, v in sorted(seen.items()):
