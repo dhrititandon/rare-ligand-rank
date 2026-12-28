@@ -906,6 +906,14 @@ def main():
               "in_reference_sixframe"]
     if selection:
         fields += ["selection", "log2fc", "highlight"]
+    # A quantifier tags its fusion rows (FUS|GENE1--GENE2|bp1|bp2) while the
+    # fusion class names the same junction GENE1--GENE2|bp1|bp2, so the
+    # un-tagged form of every selected id is registered as an alias. Built
+    # once, outside the row loop.
+    fusion_alias = {}
+    if selection:
+        from fusion_peptides import untagged_fusion_keys  # noqa: E402
+        fusion_alias = untagged_fusion_keys(selection)
     total, perclass, dropped = 0, {}, {}
     with open(allc, "w", newline="") as fh:
         w = csv.DictWriter(fh, delimiter="\t", fieldnames=fields,
@@ -922,9 +930,17 @@ def main():
                     # Transcript first, then gene: a TE or de novo table is
                     # keyed by transcript id, and the selection table carries
                     # whatever key the matrix had.
-                    g = (r.get("transcript", "")
-                         if r.get("transcript", "") in selection
-                         else r.get("gene", ""))
+                    keys = [r.get("transcript", ""), r.get("gene", "")]
+                    if r.get("origin", "") == "fusion":
+                        # A fusion candidate carries GENE1--GENE2 in both
+                        # transcript and gene, which cannot tell two junctions
+                        # of one pair apart. orf_id carries the junction, and
+                        # that is the grain a transcript-level matrix is keyed
+                        # at, so try it first and then the un-tagged alias of
+                        # the quantifier's own id.
+                        keys.insert(0, r.get("orf_id", ""))
+                        keys.append(fusion_alias.get(r.get("orf_id", ""), ""))
+                    g = next((k for k in keys if k and k in selection), "")
                     if g not in selection:
                         dropped[r.get("origin", "")] = dropped.get(
                             r.get("origin", ""), 0) + 1
