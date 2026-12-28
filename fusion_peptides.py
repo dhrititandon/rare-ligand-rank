@@ -51,6 +51,42 @@ def log(*m):
     print(*m, file=sys.stderr)
 
 
+def untagged_fusion_keys(keys):
+    """Map a tagged fusion id back to the id this class uses for a junction.
+
+    A quantifier writes a junction under an id of its own making, usually a
+    tag and then the fusion: `FUS|GENE1--GENE2|bp1|bp2`. This class names the
+    same junction `GENE1--GENE2|bp1|bp2`, in `orf_id`. The tag belongs to the
+    quantifier and not to the tool, so the un-tagged form is registered as an
+    alias of the tagged one.
+
+    Two guards, because an abundance lookup that resolves to the wrong row is
+    worse than one that resolves to nothing: an alias that is already a key in
+    its own right is left alone, and an alias that two tagged ids would both
+    claim is dropped rather than decided arbitrarily.
+
+    >>> sorted(untagged_fusion_keys(
+    ...     {"FUS|A--B|chr1:1|chr2:2": 1.0, "A--B": 2.0}).items())
+    [('A--B|chr1:1|chr2:2', 'FUS|A--B|chr1:1|chr2:2')]
+    >>> untagged_fusion_keys({"X|A--B|chr1:1|chr2:2": 1.0,
+    ...                       "Y|A--B|chr1:1|chr2:2": 2.0})
+    {}
+    """
+    alias, clash = {}, set()
+    for key in keys:
+        parts = key.split("|")
+        if len(parts) < 4 or "--" not in parts[1]:
+            continue
+        short = "|".join(parts[1:])
+        if short in keys or short in alias:
+            clash.add(short)
+            continue
+        alias[short] = key
+    for s in clash:
+        alias.pop(s, None)
+    return alias
+
+
 def _rows(path):
     with opener(path) as fh:
         head = fh.readline().rstrip("\n")
@@ -285,17 +321,35 @@ def main():
                                           else "")
     log(f"{len(rows):,} peptides survive as genuinely novel")
 
-    tpm = {}
+    tpm, untagged = {}, {}
     if a.expression:
         with open(a.expression) as fh:
-            for r in csv.DictReader(fh, delimiter="\t"):
+            rdr = csv.DictReader(fh, delimiter="\t")
+            cols = [c for c in (rdr.fieldnames or []) if c is not None]
+            # The id column is named after whatever the abundance table was
+            # keyed on -- transcript_id for a transcript-level matrix,
+            # gene_symbol for a gene-level one -- so read it by position, as
+            # run_pipeline.py does with the same file. Insisting on
+            # 'gene_symbol' leaves every candidate without abundance when the
+            # table is keyed on the transcript.
+            idcol = cols[0] if cols else "gene_symbol"
+            low = {c.strip().lower(): c for c in cols}
+            vcol = next((low[k] for k in ("tpm", "fpkm", "cpm", "expression",
+                                          "abundance", "rpkm") if k in low),
+                        "tpm")
+            for r in rdr:
                 try:
-                    v = float(r.get("tpm", ""))
+                    v = float((r.get(vcol) or "").strip())
                 except (TypeError, ValueError):
                     continue
-                g = (r.get("gene_symbol") or "").strip()
+                g = (r.get(idcol) or "").strip()
                 if g:
                     tpm[g] = max(v, tpm.get(g, 0.0))
+        untagged = untagged_fusion_keys(tpm)
+        if not tpm:
+            log(f"  WARNING: {a.expression} yielded no abundance (id column "
+                f"'{idcol}', value column '{vcol}'), so every tpm will be "
+                f"empty and the ranking will be binding-only")
 
     fields = ["sample_id", "peptide", "hla_allele", "gene", "tpm", "origin",
               "transcript", "chrom", "junction", "strand", "frame",
@@ -306,14 +360,39 @@ def main():
         w = csv.DictWriter(fh, delimiter="\t", fieldnames=fields,
                            extrasaction="ignore", lineterminator="\n")
         w.writeheader()
+        n_own, n_partner, n_none = 0, 0, 0
         for r in rows:
-            # A fusion has two partners and so two abundances. The higher one
-            # is used: the transcript exists if either promoter is firing.
-            parts = [p for p in r["gene"].replace("--", "\t").split("\t") if p]
-            vals = [tpm[p] for p in parts if p in tpm]
-            r["tpm"] = max(vals) if vals else ""
+            # The junction's own abundance, when the table carries a row for
+            # it. Two junctions of one gene pair encode different peptides and
+            # can differ in abundance by orders of magnitude, so the pair is
+            # not a usable unit: quantify the junction and the junction is what
+            # weights its peptides.
+            oid = (r.get("orf_id") or "").strip()
+            own = tpm.get(oid)
+            if own is None and oid in untagged:
+                own = tpm.get(untagged[oid])
+            if own is not None:
+                r["tpm"] = own
+                n_own += 1
+            else:
+                # No row for this junction, so fall back to the partners: the
+                # higher of the two, since the transcript exists if either
+                # promoter is firing. That is an argument about presence and
+                # not about quantity -- a fusion at 5 TPM beside a partner at
+                # 7,000 is not a transcript at 7,000 -- so it is the fallback
+                # and no longer the rule.
+                parts = [p for p in r["gene"].replace("--", "\t").split("\t")
+                         if p]
+                vals = [tpm[p] for p in parts if p in tpm]
+                r["tpm"] = max(vals) if vals else ""
+                n_partner += 1 if vals else 0
+                n_none += 0 if vals else 1
             w.writerow(r)
     log(f"wrote {a.out} ({len(rows):,} rows)")
+    if a.expression:
+        log(f"  abundance: {n_own:,} rows from the junction's own row, "
+            f"{n_partner:,} from the higher partner gene, {n_none:,} with "
+            f"none")
 
     if a.orf_fasta:
         kept = {r["orf_id"] for r in rows if r.get("orf_id")}
@@ -339,6 +418,12 @@ def main():
             fh.write(f"peptides before the novelty check: {n_pre:,}\n")
             fh.write(f"dropped as present in the reference: {len(dropped):,}\n")
             fh.write(f"surviving: {len(rows):,}\n")
+            if a.expression:
+                fh.write(f"abundance from the junction's own row: "
+                         f"{n_own:,}\n")
+                fh.write(f"abundance from the higher partner gene: "
+                         f"{n_partner:,}\n")
+                fh.write(f"no abundance at all: {n_none:,}\n")
             fh.write(f"novelty check: {a.reference_check}\n")
             fh.write(f"also present in a six-frame translation of the "
                      f"reference, recorded not dropped: "
