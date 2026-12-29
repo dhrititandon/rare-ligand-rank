@@ -593,6 +593,96 @@ def main():
         check("an unrelated transcript still matches nothing",
               rp_.match_selection(unrelated, sel, nover, {}) == "")
 
+    # ---- tile by gene, filter by transcript --------------------------------
+    # The non-coding class admits a transcript because its GENE is in the
+    # abundance table and then tiles every isoform; a transcript-level table
+    # names only the isoforms it quantified. Both the selection filter and the
+    # abundance join have to agree with that, or an isoform is built and then
+    # discarded, or built and left with no abundance -- which the scorer reads
+    # as the maximum weight, not as a missing value.
+    with tempfile.TemporaryDirectory() as d:
+        orf = ("ATG" + "CATTTGTGGCATTCTGCTACTTCTTTG"
+               + "GCTACTTCTTTGCATTTGTGGCATTCTGCTACTTCTTTGGCTACT" + "TAA")
+        gtf = os.path.join(d, "two_isoforms.gtf")
+        with open(gtf, "w") as fh:
+            for tid in ("ENST00000416982.1", "ENST00000669109.1"):
+                fh.write("\t".join(
+                    ["chrI", "test", "exon", "1", str(len(orf)), ".", "+", ".",
+                     f'gene_id "ENSG00000249456.1"; transcript_id "{tid}"; '
+                     f'gene_name "LINC01287"; gene_type "lncRNA"; '
+                     f'transcript_type "lncRNA";']) + "\n")
+        gen = os.path.join(d, "g.fa")
+        with open(gen, "w") as fh:
+            fh.write(">chrI\n" + orf + "\n")
+        # a transcript-level table that quantified only the other isoform
+        expr = os.path.join(d, "expr.tsv")
+        with open(expr, "w") as fh:
+            fh.write("transcript_id\ttpm\nENST00000669109.1\t7.5\n")
+        prot = os.path.join(d, "p.fa")
+        with open(prot, "w") as fh:
+            fh.write(">sp|P1|X\nMMMMMMMMMM\n")
+        genes = os.path.join(d, "genes.tsv")
+        with open(genes, "w") as fh:
+            fh.write("gene_symbol\ttpm\nLINC01287\t7.5\n")
+        out = os.path.join(d, "iso.tsv")
+        r = subprocess.run(
+            [sys.executable, os.path.join(HERE, "novel_peptides.py"),
+             "--gtf", gtf, "--reference-gtf", gtf, "--genome", gen,
+             "--proteome", prot, "--reference-check", "proteome",
+             "--lengths", "9", "--no-junction", "--no-unannotated",
+             "--noncoding", "--noncoding-biotypes", "lncRNA",
+             "--noncoding-genes", genes, "--min-orf-aa", "20",
+             "--expression", expr, "--out", out],
+            capture_output=True, text=True)
+        iso = (list(csv.DictReader(open(out), delimiter="\t"))
+               if r.returncode == 0 and os.path.exists(out) else [])
+        # The two isoforms share the ORF, so the shared peptides are tiled
+        # once and attributed to one of them -- here ENST00000416982.1, while
+        # the table quantified ENST00000669109.1. That is the HLWHSATSL case
+        # exactly.
+        check("the shared ORF is attributed to one isoform, and it is not "
+              "the one the table quantified",
+              {x["transcript"] for x in iso} == {"ENST00000416982.1"},
+              f"{ {x['transcript'] for x in iso} }; rc={r.returncode}")
+        sib = [x for x in iso if x["transcript"] == "ENST00000416982.1"]
+        sel_g = rp_.selected_genes_from_gtf(
+            gtf, {"ENST00000669109.1": ("unique", "", "")},
+            rp_.selection_index({"ENST00000669109.1": ("unique", "", "")}))
+        check("the selected isoform resolves to its gene through the GTF, so "
+              "the sibling that was tiled is not discarded",
+              sel_g == {"LINC01287": "ENST00000669109.1"}, f"{sel_g}")
+        check("and that works off an unversioned selection too, which is how "
+              "a supplementary table is keyed",
+              rp_.selected_genes_from_gtf(
+                  gtf, {"ENST00000669109": ("unique", "", "")},
+                  rp_.selection_index({"ENST00000669109": ("unique", "", "")}))
+              == {"LINC01287": "ENST00000669109"})
+        check("the isoform the table never quantified takes its gene's "
+              "abundance instead of no abundance at all",
+              sib and all(x["tpm"] == "7.5"
+                          and x["tpm_source"] == "sibling_isoform"
+                          for x in sib),
+              f"{sib[0]['tpm'] if sib else 'none'} "
+              f"{sib[0]['tpm_source'] if sib else ''}")
+        check("and the fallback can be turned off, which is what leaves them "
+              "empty", "sibling_isoform" in (r.stderr or ""))
+
+        off = os.path.join(d, "iso_off.tsv")
+        subprocess.run(
+            [sys.executable, os.path.join(HERE, "novel_peptides.py"),
+             "--gtf", gtf, "--reference-gtf", gtf, "--genome", gen,
+             "--proteome", prot, "--reference-check", "proteome",
+             "--lengths", "9", "--no-junction", "--no-unannotated",
+             "--noncoding", "--noncoding-biotypes", "lncRNA",
+             "--noncoding-genes", genes, "--min-orf-aa", "20",
+             "--expression", expr, "--out", off,
+             "--no-abundance-gene-fallback"], capture_output=True, text=True)
+        off_sib = [x for x in csv.DictReader(open(off), delimiter="\t")
+                   if x["transcript"] == "ENST00000416982.1"]
+        check("--no-abundance-gene-fallback leaves them empty",
+              off_sib and all(x["tpm"] == "" for x in off_sib),
+              f"{off_sib[0]['tpm'] if off_sib else 'none'}")
+
     # ---- the unannotated class measured against genes or against exons -------------
     with tempfile.TemporaryDirectory() as d:
         def unannotated_transcripts(mode):

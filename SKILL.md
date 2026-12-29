@@ -370,6 +370,20 @@ State these when reporting results. Each one has bitten this pipeline.
    the peptide, and do not report a dropped candidate as one the tool could
    not predict. Read the ledger first.
 
+   **Tiling and filtering have to agree about the key.** The non-coding
+   class admits a transcript because its GENE is in the abundance table and
+   then tiles every isoform of that gene, while a transcript-level table
+   names only the isoforms it quantified. So a candidate can be built from
+   one isoform and then discarded because the selection held another, and a
+   candidate can be built and left with no abundance, which the scorer reads
+   as a weight of 1, the maximum. Both are closed: a selected id is resolved
+   to its gene through the reference GTF and a tiled isoform of that gene is
+   kept, with `selection_key` naming the id that matched; and an isoform with
+   no row of its own takes the highest value its gene has in the table, with
+   `tpm_source` saying `sibling_isoform`. Report `tpm_source` when a rank
+   turns on abundance: a fallback is the gene's number, not a measurement of
+   that isoform.
+
    **Every drop is written down.** `dropped_candidates.tsv` in the run
    directory holds one row per discarded candidate with the reason and, for a
    reference-check drop, the reference transcript and frame the peptide was

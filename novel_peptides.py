@@ -558,6 +558,13 @@ def main():
                          "so a hit is evidence and the row is dropped like any "
                          "other. The junction and unannotated classes are "
                          "dropped either way.")
+    ap.add_argument("--no-abundance-gene-fallback",
+                    dest="abundance_gene_fallback", action="store_false",
+                    help="do not give a tiled isoform with no row of its own "
+                         "in --expression the abundance of its gene's "
+                         "best-expressed isoform. Their tpm is then empty, "
+                         "which the scorer turns into an abundance weight of "
+                         "1, the maximum, so this is rarely what you want.")
     ap.add_argument("--dropped-out",
                     help="write every candidate the reference check discards "
                          "to this TSV, one row per candidate, with the reason "
@@ -700,6 +707,13 @@ def main():
             log(f"  {len(drop):,} of them also carry novel junctions and are "
                 f"reported as unannotated only")
 
+    # Before the restriction, not after: a --lincrna run asks for the
+    # non-coding class alone, and leaving the junction class in play until
+    # after this block made such a run die on a restriction that applies to
+    # a class it was not producing.
+    if a.no_junction:
+        novel = {}
+
     # The abundance table is the list of loci this run is actually about.
     # Without this the junction and unannotated classes tile every locus in
     # the GTF and only attach abundance afterwards, which on a repeat or TE
@@ -723,7 +737,8 @@ def main():
                 f"--expression: {len(novel):,} of {n_j:,} junction "
                 f"transcripts and {len(intergenic):,} of {n_i:,} unannotated "
                 f"transcripts remain")
-            if (n_j or n_i) and not novel and not intergenic:
+            if ((n_j or n_i) and not novel and not intergenic
+                    and not a.noncoding):
                 sys.exit(
                     "the abundance table and the GTF share no identifiers, so "
                     "restricting to it left nothing to tile. The table is "
@@ -769,8 +784,6 @@ def main():
                 "millions of peptides. Pass --noncoding-genes with the genes "
                 "you actually have counts for.")
 
-    if a.no_junction:
-        novel = {}
     if not novel and not intergenic and not noncoding:
         sys.exit("no novel junctions, unannotated transcripts or non-coding "
                  "transcripts — nothing to do")
@@ -1013,7 +1026,32 @@ def main():
     log(f"{len(rows):,} peptides survive as genuinely novel")
 
     tpm = read_abundance(a.expression) if a.expression else {}
-    fields = ["sample_id", "peptide", "hla_allele", "gene", "tpm", "origin",
+    # The non-coding class admits a transcript because its GENE is in the
+    # abundance table and then tiles every isoform of that gene, but a
+    # transcript-level table names only the isoforms it quantified. Joining on
+    # the transcript alone therefore leaves the siblings with no abundance at
+    # all -- 97,092 of 296,349 candidates in one liver patient -- and an empty
+    # tpm is not neutral downstream: the scorer turns it into a weight of 1,
+    # the maximum. So an isoform with no row of its own falls back to the
+    # highest value its gene has in the table, which is the number that
+    # justified tiling the gene in the first place. tpm_source says which of
+    # the three joins a row got, because a fallback is not a measurement of
+    # that isoform.
+    gene_best = {}
+    if tpm:
+        tx2gene = {}
+        for pool in (ref, mine):
+            for t_, d_ in pool.items():
+                g_ = d_.get("gene")
+                if g_:
+                    tx2gene[t_] = g_
+                    tx2gene[t_.split(".")[0]] = g_
+        for k, v in tpm.items():
+            g_ = tx2gene.get(k) or tx2gene.get(k.split(".")[0])
+            if g_ and g_ not in tpm:
+                gene_best[g_] = max(v, gene_best.get(g_, 0.0))
+    fields = ["sample_id", "peptide", "hla_allele", "gene", "tpm",
+              "tpm_source", "origin",
               "transcript", "chrom", "junction", "strand", "frame",
               "frame_support", "biotype", "n_flank", "c_flank",
               "junction_offset_in_peptide", "orf_id",
@@ -1022,18 +1060,36 @@ def main():
         w = csv.DictWriter(fh, delimiter="\t", fieldnames=fields,
                            extrasaction="ignore", lineterminator="\n")
         w.writeheader()
-        joined = 0
+        joined, by_src = 0, {}
         for r in rows:
             # Transcript first, then gene. A TE or de novo table is keyed by
             # transcript id, and several transcripts of one gene can carry
             # different abundances; joining on the gene would give them all
             # the same number.
             t_ = r.get("transcript", "")
-            r["tpm"] = (tpm[t_] if t_ in tpm
-                        else tpm.get(r["gene"], ""))
+            g_ = r.get("gene", "")
+            if t_ in tpm:
+                r["tpm"], r["tpm_source"] = tpm[t_], "transcript"
+            elif t_.split(".")[0] in tpm:
+                r["tpm"] = tpm[t_.split(".")[0]]
+                r["tpm_source"] = "transcript"
+            elif g_ in tpm:
+                r["tpm"], r["tpm_source"] = tpm[g_], "gene"
+            elif a.abundance_gene_fallback and g_ in gene_best:
+                r["tpm"], r["tpm_source"] = gene_best[g_], "sibling_isoform"
+            else:
+                r["tpm"], r["tpm_source"] = "", ""
             if r["tpm"] != "":
                 joined += 1
+                by_src[r["tpm_source"]] = by_src.get(r["tpm_source"], 0) + 1
             w.writerow(r)
+        if by_src.get("sibling_isoform"):
+            log(f"  {by_src['sibling_isoform']:,} candidates took their "
+                f"abundance from the highest-expressed isoform of their own "
+                f"gene, their own transcript having no row in the table; "
+                f"tpm_source says sibling_isoform. "
+                f"--no-abundance-gene-fallback leaves them empty instead, "
+                f"which the scorer reads as the maximum weight.")
     log(f"wrote {a.out} ({len(rows):,} rows)")
     if a.expression and rows:
         if not tpm:

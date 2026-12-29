@@ -127,6 +127,40 @@ def selection_index(selection):
     return out
 
 
+def selected_genes_from_gtf(gtf, selection, nover):
+    """{gene symbol: the selected id of one of its transcripts}.
+
+    Taking this from the candidate rows alone is not enough: if the isoform
+    the selection picked produced no candidate of its own -- no ORF long
+    enough, say -- its gene would never be registered, and the siblings that
+    WERE tiled would still be discarded. That is the HLWHSATSL case: the ORF
+    was attributed to ENST00000416982 while the selection held
+    ENST00000669109, two isoforms of one lncRNA.
+    """
+    out = {}
+    tid_re = re.compile(r'transcript_id "([^"]+)"')
+    gn_re = re.compile(r'gene_name "([^"]+)"')
+    opener_ = (gzip.open(gtf, "rt") if str(gtf).endswith(".gz")
+               else open(gtf))
+    with opener_ as fh:
+        for line in fh:
+            if not line or line[0] == "#":
+                continue
+            f8 = line.rsplit("\t", 1)[-1]
+            m = tid_re.search(f8)
+            if not m:
+                continue
+            t = m.group(1)
+            k = (t if t in selection
+                 else nover.get(strip_version(t), ""))
+            if not k:
+                continue
+            g = gn_re.search(f8)
+            if g and g.group(1) not in out:
+                out[g.group(1)] = k
+    return out
+
+
 def match_selection(r, selection, nover, fusion_alias):
     """Which selected id covers this candidate row, or "" for none."""
     keys = [r.get("transcript", ""), r.get("gene", "")]
@@ -967,7 +1001,8 @@ def main():
 
     # ---- 3. one table, one ranking run -----------------------------------
     allc = os.path.join(a.out_dir, "candidates_all.tsv")
-    fields = ["sample_id", "peptide", "hla_allele", "gene", "tpm", "origin",
+    fields = ["sample_id", "peptide", "hla_allele", "gene", "tpm",
+              "tpm_source", "origin",
               "transcript", "chrom", "junction", "strand", "frame",
               "frame_support", "biotype", "n_flank", "c_flank",
               "junction_offset_in_peptide", "orf_id",
@@ -1003,7 +1038,22 @@ def main():
     def direct_key(r):
         return match_selection(r, selection, selection_nover, fusion_alias)
 
+    # The gene a selected id belongs to, resolved through the reference GTF.
+    # Taking it from the candidate rows alone is not enough: if the isoform
+    # the selection picked produced no candidate of its own -- no ORF long
+    # enough, say -- its gene would never be registered, and the siblings
+    # that WERE tiled would still be discarded. That is the HLWHSATSL case:
+    # the ORF was built from ENST00000416982 while the selection held
+    # ENST00000669109, two isoforms of one lncRNA.
     gene_selected, n_inherited = {}, 0
+    if selection and a.reference_gtf:
+        gene_selected = selected_genes_from_gtf(a.reference_gtf, selection,
+                                                selection_nover)
+        if gene_selected:
+            log(f"  {len(gene_selected):,} of the selected ids resolve to a "
+                f"gene in {os.path.basename(a.reference_gtf)}, so a tiled "
+                f"isoform of one of those genes is kept even when the "
+                f"selection named a different isoform")
     if selection:
         for p in parts:
             with open(p) as fh:

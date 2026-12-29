@@ -420,6 +420,7 @@ this ligand" and "the tool rejected it, here is what it matched".
 | column | meaning |
 | --- | --- |
 | `tpm` | transcript abundance used for the weight |
+| `tpm_source` | which join gave it: `transcript` (the row's own transcript is in the table), `gene` (the table is gene-keyed), or `sibling_isoform` (the row's transcript has no row of its own, so it took the highest value its gene has). Empty means no abundance at all, which the scorer reads as the maximum weight |
 | `group` | which `--group` the row's transcript was selected for |
 | `selection` | why it was selected: `unique` or `differential` |
 | `log2fc` | log2(test mean / reference mean), with `--pseudocount` added to both |
