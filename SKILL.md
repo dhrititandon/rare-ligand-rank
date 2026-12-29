@@ -70,7 +70,7 @@ before any real run**:
 ```bash
 python $PACK/tool/scripts/selftest.py   # 28 checks, the scoring model
 python $PACK/selftest_novel.py          # 54 checks, the junction machinery
-python $PACK/selftest_variants.py       # 43 checks, variants, fusions, TE inputs
+python $PACK/selftest_variants.py       # 71 checks, variants, fusions, TE inputs
 ```
 
 `$PACK/examples/` holds a miniature, self-consistent dataset: a 7 kb genome,
@@ -343,13 +343,28 @@ State these when reporting results. Each one has bitten this pipeline.
 
    For the non-coding class the fix is to narrow what is searched rather than to
    excuse the class: `--noncoding` and `--lincrna` automatically pass
-   `--sixframe-exclude-biotypes`, leaving transcripts of those biotypes out
-   of the six-frame translation. A hit then means the peptide is in a frame
-   of some **other**, usually coding, reference transcript, which is real
-   evidence, and the row is dropped like any other. Say which biotypes were
-   left out; `MANIFEST.txt` and `novel_report.txt` both record it.
-   `--sixframe-include-noncoding` keeps them in, and those rows are then kept
-   with `in_reference_sixframe = yes` rather than dropped.
+   `--sixframe-biotypes protein_coding`, so the six-frame translation is
+   built out of the coding transcripts and nothing else. A hit then means
+   the peptide is already in a frame of a transcript that is **translated**,
+   which is real evidence, and the row is dropped like any other. Say which
+   biotypes the search set was built from; `MANIFEST.txt` and
+   `novel_report.txt` both record it.
+
+   Do not go back to `--sixframe-exclude-biotypes lincRNA,lncRNA` for this.
+   Leaving the lincRNAs out still leaves every pseudogene, retained intron,
+   TEC and NMD transcript in the search set, so a candidate is discarded for
+   occurring in a frame of another sequence nothing translates, which is no
+   evidence at all. The flag is kept for the case where you really do mean a
+   blacklist. `--sixframe-include-noncoding` searches the whole FASTA, and
+   those rows are then kept with `in_reference_sixframe = yes` rather than
+   dropped.
+
+   **Every drop is written down.** `dropped_candidates.tsv` in the run
+   directory holds one row per discarded candidate with the reason and, for a
+   reference-check drop, the reference transcript and frame the peptide was
+   found in. Check it before reporting that a peptide was never predicted: a
+   candidate that was tiled and then filtered is not the same claim as one
+   the tool could not build, and the ledger is what tells them apart.
 
    The variant and fusion classes come from coding transcripts, which cannot
    be left out without gutting the check, so there the hit is recorded in
