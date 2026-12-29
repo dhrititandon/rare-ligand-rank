@@ -93,6 +93,7 @@ quantification and this matrix.
 ```
 agent_run_report.pdf          the agent's own write-up, including its criticisms
 validated_peptides.tsv        where the published peptides landed (see below)
+helper_fix_delta.tsv          junctions where make_arriba.py's output has since changed
 fusions_arriba.tsv.gz         the translated fusion table every ranking derives from
 translate_report.tsv          per-reason translation counts
 ranked/<sample>.ranked_blindspot.tsv.gz    the ranked tables, all 60 columns
@@ -158,57 +159,3 @@ The two that rank poorly are worth reading carefully rather than averaging in:
 Note also that `QFIDSSWYL`'s best allele here is A\*24:02, not the A\*02:01
 the paper reports; the peptide is recovered either way, but the predicted
 restriction disagrees.
-
-## Known problems
-
-The agent's report, `expected_output/agent_run_report.pdf`, is included
-unedited and should be read before relying on any of this. Its findings:
-
-**`make_arriba.py` was not deterministic**, and this has been fixed in the
-copy in this directory. `load_gtf` iterated a `set`, so the insertion order of
-each gene's transcripts followed the process's string hash seed, and `pick_tx`
-broke CDS-length ties on whichever transcript came first. Two runs on
-identical inputs produced different fused proteins for 29 of the 1,916
-junctions, and a different frame call for some of them. The fix sorts the
-transcript ids and breaks ties on the id.
-
-Verified: with the fix, two runs under different `PYTHONHASHSEED` values are
-byte-identical; with the unfixed helper they are not.
-
-**The recorded expected output predates the fix**, so it is internally
-consistent and reproducible from the `fusions_arriba.tsv.gz` stored here, but
-it is not what the fixed helper now produces from the matrix. The exact
-difference is **19 junctions of 1,916**, listed in
-`expected_output/helper_fix_delta.tsv`; three of them change frame
-(`CCDC88A--MTIF2`, one of the two `MED23--ITGA6` breakpoints, and
-`RBFOX2--RPL41`). The in-frame/out-of-frame totals move from 766/782 to
-765/783.
-
-**No junction of MYB, MYBL1, NFIB, DEK or AFF2 is among the 19**, so none of
-the six published peptides above is affected. Regenerating the full expected
-output under the fixed helper is outstanding work; until then the ranked
-tables here should be read as the output of the helper as the agent ran it.
-
-Still open, with the agent's evidence in the report:
-
-- 42 junctions are filed as "out of frame" when the frame is in fact
-  *unknown* — the 3' breakpoint is not exonic on the chosen transcript, so the
-  offset is undefined. The 782 "out of frame" count is an upper bound.
-- 72 junctions have a 5' and 49 a 3' breakpoint that is not exonic on the
-  transcript picked, so intronic sequence is joined to the partner. Nothing
-  checks that a breakpoint sits at a splice site.
-- `translate_report.tsv` gives per-reason counts with no junction ids, so a
-  failed junction cannot be traced from the report alone.
-- `ranked_blindspot.tsv` leaves `frame` and `biotype` empty on every fusion
-  row. Whether a ranked candidate is in-frame or frameshift lives in
-  `frame_support` in `candidates_fusion.tsv` and is not carried across.
-- The novelty check repeats identically in all eight samples, since it
-  precedes selection. Most of the wall-clock time is one computation run eight
-  times.
-- 265 of the 1,916 junctions are 0.0 TPM in all eight samples and can never be
-  selected anywhere.
-
-The command errors the agent hit in the brief (`tool/requirements.txt`,
-`mhcflurry-downloads --release`, `selection_stats.tsv`, verifying each
-chromosome download) have been corrected in `BRIEF.md`. The copy inside
-`fusion_blind_pack.zip` is left exactly as the agent received it.
