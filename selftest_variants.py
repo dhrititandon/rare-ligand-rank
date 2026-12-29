@@ -377,106 +377,110 @@ def main():
               "hit there is recorded and not dropped",
               nc == {"noncoding_orf"},
               f"{nc}; {rnc.stderr.splitlines()[-3:] if rnc else ''}")
-        # The lincRNA ORF carries one 9mer planted from frame +3 of DEMO1's
-        # coding transcript. Excluding lincRNA transcripts from the search set
-        # must not switch the check off for that one.
-        nc_x, rx = classes(["--no-junction", "--no-unannotated", "--noncoding",
-                            "--noncoding-biotypes", "lincRNA,lncRNA",
-                            "--noncoding-genes", os.path.join(EX, "tpm.tsv"),
-                            "--sixframe-exclude-biotypes", "lincRNA,lncRNA"])
-        check("--sixframe-exclude-biotypes leaves the lincRNA transcript out "
-              "of the search set", "left 1 transcripts out of the search"
-              in (rx.stderr if rx else ""))
-        kept_x = peptides_of(rx)
         kept_plain = peptides_of(rnc)
         f3 = np_.translate(read_fasta(
             os.path.join(EX, "reference_transcripts.fa"))["DEMO1-201"][2:])
         planted = {p for p in kept_plain if len(p) == 9 and p in f3}
         check("the example really does plant a coding-frame peptide in the "
               "lincRNA ORF", len(planted) == 1, f"{sorted(planted)}")
-        check("with lincRNA left out of the search, a peptide that is in a "
-              "CODING transcript's frame is still dropped",
-              planted and not (planted & kept_x), f"{sorted(planted & kept_x)}")
-        check("and the rest of the class survives, instead of the check "
-              "emptying it", len(kept_x) == len(kept_plain) - 1,
-              f"{len(kept_x)} kept of {len(kept_plain)}")
-        check("with lincRNA left out, the surviving rows no longer carry "
-              "in_reference_sixframe",
-              "kept with in_reference_sixframe=yes" not in
-              (rx.stderr if rx else ""))
-
-        check("and those rows say so in in_reference_sixframe",
+        check("under --six-frame those rows say so in in_reference_sixframe",
               "kept with in_reference_sixframe=yes" in (rnc.stderr if rnc
                                                         else ""))
 
-        # --sixframe-biotypes is the same check from the other side: build
-        # the search set out of the coding transcripts instead of naming the
-        # ones to leave out. On this example the two sets coincide, so what
-        # is asserted here is that the sharp form drops the planted peptide
-        # too, and no more than it.
-        nc_c, rc = classes(["--no-junction", "--no-unannotated", "--noncoding",
-                            "--noncoding-biotypes", "lincRNA,lncRNA",
-                            "--noncoding-genes", os.path.join(EX, "tpm.tsv"),
-                            "--sixframe-biotypes", "protein_coding"])
-        kept_c = peptides_of(rc)
-        check("--sixframe-biotypes builds the search set from the coding "
-              "transcripts only",
-              "building the search set from the 2 protein_coding transcripts"
-              " only" in (rc.stderr if rc else ""),
-              f"{(rc.stderr or '')[-400:]}")
-        check("and it drops the peptide planted from a coding frame, like "
-              "the exclude form", planted and not (planted & kept_c))
-        check("and keeps everything else in the class",
-              kept_c == kept_x, f"{len(kept_c)} vs {len(kept_x)}")
-
-        both_ways = subprocess.run(
-            [sys.executable, os.path.join(HERE, "novel_peptides.py"),
-             "--gtf", os.path.join(EX, "assembled.gtf"),
+        # --six-frame-coding: the CDS of the coding transcripts and nothing
+        # else. The lincRNA is not in that set, so a hit is evidence and the
+        # row is dropped; the one 9mer planted from DEMO1's coding frame is
+        # the only row that should go.
+        cds = os.path.join(d, "cds.fa")
+        subprocess.run(
+            [sys.executable, os.path.join(HERE, "make_transcriptome.py"),
              "--reference-gtf", os.path.join(EX, "reference.gtf"),
              "--genome", os.path.join(EX, "genome.fa"),
-             "--proteome", os.path.join(EX, "proteome.fa"),
-             "--sixframe-fasta", os.path.join(EX, "reference_transcripts.fa"),
-             "--reference-check", "sixframe", "--lengths", "9",
-             "--out", os.path.join(d, "both.tsv"),
-             "--sixframe-biotypes", "protein_coding",
-             "--sixframe-exclude-biotypes", "lincRNA"],
-            capture_output=True, text=True)
-        check("naming the search set both ways at once is refused, not "
-              "silently resolved", both_ways.returncode != 0
-              and "cannot be combined" in both_ways.stderr,
-              f"rc={both_ways.returncode}")
+             "--feature", "CDS", "--out", cds], capture_output=True,
+            text=True, check=True)
+        cds_recs = read_fasta(cds)
+        cds_ids = {k.split()[0] for k in cds_recs}
+        check("a CDS FASTA holds the coding transcripts and not the lincRNA",
+              cds_ids == {"DEMO1-201", "DEMO2-201"}, f"{cds_ids}")
 
-    # ---- what the two six-frame restrictions actually differ on -------------
-    # A peptide that occurs in a frame of a NON-CODING reference transcript
-    # other than the one it came from. Excluding lincRNA still has that
-    # transcript in the search set, so the candidate is dropped for matching a
-    # sequence nothing translates. Building the set from protein_coding asks
-    # the question the check exists to ask, and the candidate survives.
+        def coding_run(extra, tag):
+            out = os.path.join(d, f"cd_{tag}.tsv")
+            r = subprocess.run(
+                [sys.executable, os.path.join(HERE, "novel_peptides.py"),
+                 "--gtf", os.path.join(EX, "assembled.gtf"),
+                 "--reference-gtf", os.path.join(EX, "reference.gtf"),
+                 "--genome", os.path.join(EX, "genome.fa"),
+                 "--proteome", os.path.join(EX, "proteome.fa"),
+                 "--sixframe-fasta", cds, "--sixframe-mode", "coding",
+                 "--reference-check", "sixframe", "--lengths", "9",
+                 "--alleles", "HLA-A*02:01", "--out", out] + extra,
+                capture_output=True, text=True)
+            got = ({x["peptide"] for x in
+                    csv.DictReader(open(out), delimiter="\t")}
+                   if r.returncode == 0 and os.path.exists(out) else set())
+            return got, r
+
+        kept_c, rc = coding_run(
+            ["--no-junction", "--no-unannotated", "--noncoding",
+             "--noncoding-biotypes", "lincRNA,lncRNA",
+             "--noncoding-genes", os.path.join(EX, "tpm.tsv")], "nc")
+        check("--six-frame-coding says the search set is the CDS of the "
+              "coding transcripts",
+              "the search set is the CDS of the 2 protein-coding transcripts"
+              in (rc.stderr if rc else ""), f"{(rc.stderr or '')[-600:]}")
+        check("and it drops the peptide planted from a coding frame",
+              planted and not (planted & kept_c),
+              f"{sorted(planted & kept_c)}")
+        check("and keeps the rest of the class, instead of emptying it",
+              len(kept_c) == len(kept_plain) - 1,
+              f"{len(kept_c)} kept of {len(kept_plain)}")
+        check("so no row survives carrying in_reference_sixframe",
+              "kept with in_reference_sixframe=yes" not in
+              (rc.stderr if rc else ""))
+
+    # ---- what the two six-frame search sets differ on -----------------------
+    # Three loci carrying the same sequence: a lincRNA, a processed pseudogene
+    # copy of it, and a protein-coding gene whose CDS carries it OUT of the
+    # annotated frame. --six-frame searches all three and can only say yes for
+    # the lincRNA's own peptides, so it records them. --six-frame-coding
+    # searches the CDS alone, so a hit names the coding transcript and the row
+    # is dropped -- and when the only copy is the pseudogene, there is no hit
+    # and the row stands.
     with tempfile.TemporaryDirectory() as d:
-        # chrEX again, but with a processed_pseudogene whose sequence carries
-        # the lincRNA ORF's own 9mers.
         linc = ("ATG" + "GGTCTTGATGCAATGCCTACTAGAATGTCATTGCCTAGAACTGGAGCT"
                 + "TGCGATTTGCCAAGAACTATGGGTCTTGATGCAATGCCTACTAGAATG" + "TAA")
-        genome = linc + "N" * 50 + linc        # the pseudogene is a copy
-        gtf = []
+        pad = "N" * 50
+        # the coding copy is shifted by one base, so the shared sequence is in
+        # an alternative frame of the CDS and the annotated protein misses it
+        coding = "ATG" + "A" + linc + "TAA"
+        # an unrelated coding gene, so that the CDS search set is never empty
+        other = "ATG" + "GCTGCTGCTGCTGCTGCTGCTGCTGCTGCTGCTGCT" * 2 + "TAA"
+        genome = linc + pad + linc + pad + coding + pad + other
+        p2 = len(linc) + len(pad) + 1
+        p3 = p2 + len(linc) + len(pad)
+        p4 = p3 + len(coding) + len(pad)
 
-        def feat(chrom, start, end, tid, gene, biotype, strand="+"):
+        def feat(start_, end_, tid, gene, biotype, feature="exon"):
             attrs = (f'gene_id "{gene}"; transcript_id "{tid}"; '
                      f'gene_name "{gene}"; gene_type "{biotype}"; '
                      f'transcript_type "{biotype}";')
-            return "\t".join([chrom, "test", "exon", str(start), str(end),
-                              ".", strand, ".", attrs]) + "\n"
-        gtf.append(feat("chrP", 1, len(linc), "LINC-201", "LINCP", "lincRNA"))
-        gtf.append(feat("chrP", len(linc) + 51, len(genome), "PSEUDO-201",
-                        "PSEUDOP", "processed_pseudogene"))
-        gp, gp_gtf = os.path.join(d, "g.fa"), os.path.join(d, "ref.gtf")
+            return "\t".join(["chrP", "test", feature, str(start_), str(end_),
+                               ".", "+", ".", attrs]) + "\n"
+        base = [feat(1, len(linc), "LINC-201", "LINCP", "lincRNA"),
+                feat(p2, p2 + len(linc) - 1, "PSEUDO-201", "PSEUDOP",
+                     "processed_pseudogene"),
+                feat(p4, p4 + len(other) - 1, "OTHER-201", "OTHERP",
+                     "protein_coding"),
+                feat(p4, p4 + len(other) - 1, "OTHER-201", "OTHERP",
+                     "protein_coding", "CDS")]
+        with_coding = base + [
+            feat(p3, p3 + len(coding) - 1, "CODING-201", "CODINGP",
+                 "protein_coding"),
+            feat(p3, p3 + len(coding) - 1, "CODING-201", "CODINGP",
+                 "protein_coding", "CDS")]
+        gp = os.path.join(d, "g.fa")
         with open(gp, "w") as fh:
             fh.write(">chrP\n" + genome + "\n")
-        with open(gp_gtf, "w") as fh:
-            fh.writelines(gtf)
-        tx = os.path.join(d, "tx.fa")
-        with open(tx, "w") as fh:
-            fh.write(">LINC-201\n" + linc + "\n>PSEUDO-201\n" + linc + "\n")
         prot = os.path.join(d, "prot.fa")
         with open(prot, "w") as fh:
             fh.write(">sp|P00001|NOTHING\nMMMMMMMMMMMMMMMMMMMM\n")
@@ -484,22 +488,69 @@ def main():
         with open(genes, "w") as fh:
             fh.write("gene_symbol\ttpm\nLINCP\t10\n")
 
-        def nc_run(extra, tag):
+        def setup(lines, tag):
+            g = os.path.join(d, f"ref_{tag}.gtf")
+            with open(g, "w") as fh:
+                fh.writelines(lines)
+            tx = os.path.join(d, f"tx_{tag}.fa")
+            subprocess.run(
+                [sys.executable, os.path.join(HERE, "make_transcriptome.py"),
+                 "--reference-gtf", g, "--genome", gp, "--out", tx],
+                capture_output=True, text=True, check=True)
+            cds = os.path.join(d, f"cds_{tag}.fa")
+            r = subprocess.run(
+                [sys.executable, os.path.join(HERE, "make_transcriptome.py"),
+                 "--reference-gtf", g, "--genome", gp, "--feature", "CDS",
+                 "--out", cds], capture_output=True, text=True)
+            return g, tx, (cds if r.returncode == 0 else "")
+
+        def nc_run(gtf_, fasta, mode, tag):
             out = os.path.join(d, f"nc_{tag}.tsv")
             r = subprocess.run(
                 [sys.executable, os.path.join(HERE, "novel_peptides.py"),
-                 "--gtf", gp_gtf, "--reference-gtf", gp_gtf, "--genome", gp,
-                 "--proteome", prot, "--sixframe-fasta", tx,
+                 "--gtf", gtf_, "--reference-gtf", gtf_, "--genome", gp,
+                 "--proteome", prot, "--sixframe-fasta", fasta,
+                 "--sixframe-mode", mode,
                  "--reference-check", "sixframe", "--lengths", "9",
                  "--no-junction", "--no-unannotated", "--noncoding",
-                 "--noncoding-biotypes", "lincRNA", "--noncoding-genes", genes,
-                 "--min-orf-aa", "20", "--out", out,
-                 "--dropped-out", os.path.join(d, f"drop_{tag}.tsv")] + extra,
+                 "--noncoding-biotypes", "lincRNA",
+                 "--noncoding-genes", genes, "--min-orf-aa", "20",
+                 "--out", out,
+                 "--dropped-out", os.path.join(d, f"drop_{tag}.tsv")],
                 capture_output=True, text=True)
             got = ({x["peptide"] for x in
                     csv.DictReader(open(out), delimiter="\t")}
                    if r.returncode == 0 and os.path.exists(out) else set())
             return got, r
+
+        g_c, tx_c, cds_c = setup(with_coding, "coding")
+        g_p, tx_p, cds_p = setup(base, "pseudo")
+
+        all_kept, r_all = nc_run(g_c, tx_c, "all", "all")
+        cod_kept, r_cod = nc_run(g_c, cds_c, "coding", "cod")
+        pseudo_kept, r_ps = nc_run(g_p, cds_p, "coding", "ps")
+
+        check("--six-frame searches every annotated transcript, so the "
+              "lincRNA's own peptides hit and are recorded, not dropped",
+              len(all_kept) > 0 and "kept with in_reference_sixframe=yes"
+              in (r_all.stderr or ""), f"{len(all_kept)} kept")
+        check("--six-frame-coding drops them when a coding CDS carries the "
+              "sequence, even out of the annotated frame", not cod_kept,
+              f"{len(cod_kept)} survived; {(r_cod.stderr or '')[-300:]}")
+        dropped_rows = list(csv.DictReader(
+            open(os.path.join(d, "drop_cod.tsv")), delimiter="\t"))
+        check("and the ledger names the coding transcript and frame it "
+              "matched, so the verdict can be checked",
+              dropped_rows and all(
+                  r["drop_matched"].startswith("CODING-201 frame ")
+                  and r["drop_reason"]
+                  == "in a six-frame translation of the reference"
+                  for r in dropped_rows),
+              f"{dropped_rows[0]['drop_matched'] if dropped_rows else 'none'}")
+        check("with only a pseudogene copy there is no coding hit at all, so "
+              "the rows stand instead of being dropped for matching a "
+              "sequence nothing translates", len(pseudo_kept) > 0,
+              f"rc={r_ps.returncode}; {(r_ps.stderr or '')[-300:]}")
 
         # The GTF carries both gene_type and transcript_type. A retained
         # intron of a protein-coding gene is a transcript of a coding gene
@@ -507,7 +558,7 @@ def main():
         # the transcript's own type, not the gene's.
         ri = os.path.join(d, "ri.gtf")
         with open(ri, "w") as fh:
-            fh.writelines(gtf)
+            fh.writelines(base)
             fh.write("\t".join(
                 ["chrP", "test", "exon", "1", str(len(linc)), ".", "+", ".",
                  'gene_id "CODINGP"; transcript_id "RI-201"; '
@@ -519,41 +570,6 @@ def main():
               bt["RI-201"]["biotype"] == "retained_intron"
               and bt["RI-201"]["gene_biotype"] == "protein_coding",
               f"{bt['RI-201'].get('biotype')}")
-
-        excl_only, r_e = nc_run(["--sixframe-exclude-biotypes", "lincRNA"],
-                                "excl")
-        recorded, r_r = nc_run(["--sixframe-exclude-biotypes", "lincRNA",
-                                "--sixframe-noncoding", "record"], "rec")
-        coding, r_c = nc_run(["--sixframe-biotypes", "protein_coding"], "incl")
-        check("excluding lincRNA still searches the pseudogene, so the "
-              "lincRNA's own peptides are dropped for matching a transcript "
-              "nothing translates", not excl_only,
-              f"{len(excl_only)} survived")
-        check("building the search set from protein_coding instead keeps "
-              "them: no coding transcript makes them", len(coding) > 0,
-              f"rc={r_c.returncode}; {(r_c.stderr or '')[-300:]}")
-        check("--sixframe-noncoding record keeps the same rows and flags "
-              "them instead, because the frame they matched is one nothing "
-              "translates", recorded == coding and len(recorded) > 0,
-              f"{len(recorded)} recorded vs {len(coding)} coding-only")
-        check("and nothing is then written to the ledger for them",
-              os.path.getsize(os.path.join(d, "drop_rec.tsv"))
-              == len("\t".join(np_.DROPPED_FIELDS)) + 1,
-              f"{os.path.getsize(os.path.join(d, 'drop_rec.tsv'))} bytes")
-        dropped_rows = list(csv.DictReader(
-            open(os.path.join(d, "drop_excl.tsv")), delimiter="\t"))
-        check("and the drop is on the record, one row per candidate, not a "
-              "count in a report", len(dropped_rows) == len(coding),
-              f"{len(dropped_rows)} rows for {len(coding)} candidates")
-        check("the ledger names the reason", dropped_rows and all(
-            r["drop_reason"] == "in a six-frame translation of the reference"
-            for r in dropped_rows))
-        check("and names the reference sequence and frame that matched, so "
-              "the verdict can be checked",
-              dropped_rows and all(r["drop_matched"].startswith("PSEUDO-201 "
-                                                                "frame ")
-                                   for r in dropped_rows),
-              f"{dropped_rows[0]['drop_matched'] if dropped_rows else ''}")
 
     # ---- the selection filter and transcript ids ----------------------------
     with tempfile.TemporaryDirectory() as d:
@@ -576,6 +592,96 @@ def main():
                      "origin": "noncoding_orf"}
         check("an unrelated transcript still matches nothing",
               rp_.match_selection(unrelated, sel, nover, {}) == "")
+
+    # ---- tile by gene, filter by transcript --------------------------------
+    # The non-coding class admits a transcript because its GENE is in the
+    # abundance table and then tiles every isoform; a transcript-level table
+    # names only the isoforms it quantified. Both the selection filter and the
+    # abundance join have to agree with that, or an isoform is built and then
+    # discarded, or built and left with no abundance -- which the scorer reads
+    # as the maximum weight, not as a missing value.
+    with tempfile.TemporaryDirectory() as d:
+        orf = ("ATG" + "CATTTGTGGCATTCTGCTACTTCTTTG"
+               + "GCTACTTCTTTGCATTTGTGGCATTCTGCTACTTCTTTGGCTACT" + "TAA")
+        gtf = os.path.join(d, "two_isoforms.gtf")
+        with open(gtf, "w") as fh:
+            for tid in ("ENST00000416982.1", "ENST00000669109.1"):
+                fh.write("\t".join(
+                    ["chrI", "test", "exon", "1", str(len(orf)), ".", "+", ".",
+                     f'gene_id "ENSG00000249456.1"; transcript_id "{tid}"; '
+                     f'gene_name "LINC01287"; gene_type "lncRNA"; '
+                     f'transcript_type "lncRNA";']) + "\n")
+        gen = os.path.join(d, "g.fa")
+        with open(gen, "w") as fh:
+            fh.write(">chrI\n" + orf + "\n")
+        # a transcript-level table that quantified only the other isoform
+        expr = os.path.join(d, "expr.tsv")
+        with open(expr, "w") as fh:
+            fh.write("transcript_id\ttpm\nENST00000669109.1\t7.5\n")
+        prot = os.path.join(d, "p.fa")
+        with open(prot, "w") as fh:
+            fh.write(">sp|P1|X\nMMMMMMMMMM\n")
+        genes = os.path.join(d, "genes.tsv")
+        with open(genes, "w") as fh:
+            fh.write("gene_symbol\ttpm\nLINC01287\t7.5\n")
+        out = os.path.join(d, "iso.tsv")
+        r = subprocess.run(
+            [sys.executable, os.path.join(HERE, "novel_peptides.py"),
+             "--gtf", gtf, "--reference-gtf", gtf, "--genome", gen,
+             "--proteome", prot, "--reference-check", "proteome",
+             "--lengths", "9", "--no-junction", "--no-unannotated",
+             "--noncoding", "--noncoding-biotypes", "lncRNA",
+             "--noncoding-genes", genes, "--min-orf-aa", "20",
+             "--expression", expr, "--out", out],
+            capture_output=True, text=True)
+        iso = (list(csv.DictReader(open(out), delimiter="\t"))
+               if r.returncode == 0 and os.path.exists(out) else [])
+        # The two isoforms share the ORF, so the shared peptides are tiled
+        # once and attributed to one of them -- here ENST00000416982.1, while
+        # the table quantified ENST00000669109.1. That is the HLWHSATSL case
+        # exactly.
+        check("the shared ORF is attributed to one isoform, and it is not "
+              "the one the table quantified",
+              {x["transcript"] for x in iso} == {"ENST00000416982.1"},
+              f"{ {x['transcript'] for x in iso} }; rc={r.returncode}")
+        sib = [x for x in iso if x["transcript"] == "ENST00000416982.1"]
+        sel_g = rp_.selected_genes_from_gtf(
+            gtf, {"ENST00000669109.1": ("unique", "", "")},
+            rp_.selection_index({"ENST00000669109.1": ("unique", "", "")}))
+        check("the selected isoform resolves to its gene through the GTF, so "
+              "the sibling that was tiled is not discarded",
+              sel_g == {"LINC01287": "ENST00000669109.1"}, f"{sel_g}")
+        check("and that works off an unversioned selection too, which is how "
+              "a supplementary table is keyed",
+              rp_.selected_genes_from_gtf(
+                  gtf, {"ENST00000669109": ("unique", "", "")},
+                  rp_.selection_index({"ENST00000669109": ("unique", "", "")}))
+              == {"LINC01287": "ENST00000669109"})
+        check("the isoform the table never quantified takes its gene's "
+              "abundance instead of no abundance at all",
+              sib and all(x["tpm"] == "7.5"
+                          and x["tpm_source"] == "sibling_isoform"
+                          for x in sib),
+              f"{sib[0]['tpm'] if sib else 'none'} "
+              f"{sib[0]['tpm_source'] if sib else ''}")
+        check("and the fallback can be turned off, which is what leaves them "
+              "empty", "sibling_isoform" in (r.stderr or ""))
+
+        off = os.path.join(d, "iso_off.tsv")
+        subprocess.run(
+            [sys.executable, os.path.join(HERE, "novel_peptides.py"),
+             "--gtf", gtf, "--reference-gtf", gtf, "--genome", gen,
+             "--proteome", prot, "--reference-check", "proteome",
+             "--lengths", "9", "--no-junction", "--no-unannotated",
+             "--noncoding", "--noncoding-biotypes", "lncRNA",
+             "--noncoding-genes", genes, "--min-orf-aa", "20",
+             "--expression", expr, "--out", off,
+             "--no-abundance-gene-fallback"], capture_output=True, text=True)
+        off_sib = [x for x in csv.DictReader(open(off), delimiter="\t")
+                   if x["transcript"] == "ENST00000416982.1"]
+        check("--no-abundance-gene-fallback leaves them empty",
+              off_sib and all(x["tpm"] == "" for x in off_sib),
+              f"{off_sib[0]['tpm'] if off_sib else 'none'}")
 
     # ---- the unannotated class measured against genes or against exons -------------
     with tempfile.TemporaryDirectory() as d:
