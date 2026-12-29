@@ -132,15 +132,20 @@ that costs in practice.
 ## Arm 2 — DEK-AFF2 / `DKESEEEVS`: a miss
 
 `DKESEEEVS` comes 17th of 34 — the middle of its own candidate space — and at
-the 34.2nd percentile against self, below the median self 9-mer. MHCflurry
+the 34.0th percentile against self, below the median self 9-mer. MHCflurry
 gives it 24,028 nM, best on B\*38:01, and essentially no affinity on the two
 alleles that actually presented it. A panel built from the top of this
 ranking would have missed it.
 
-Two things are worth separating here. The first is that the tool's `p_bind`
-comes from an affinity percentile, and C-locus alleles are the thinnest part
-of any class-I binding predictor's training data; this peptide was presented
-on C\*04:01 and C\*12:03. The second is that this is a hard case for
+Two things are worth separating here. The first is a guess that did not
+survive testing. C-locus alleles are the thinnest part of any class-I
+predictor's training data, and this peptide was presented on C\*04:01 and
+C\*12:03, so weak C coverage looked like the explanation. Scoring the
+detectability set under a C-only panel and under an A/B panel gave MS-missed
+AUCs of 0.699 and 0.640 — if anything the opposite direction, and both well
+below the 0.825 of a panel containing the true restricting allele, so the
+comparison is confounded by that rather than by locus. Treat the C-locus
+explanation as untested. The second is that this is a hard case for
 prediction generally, not a defect peculiar to this tool: the paper's authors
 used NetMHCpan 4.0 and then tested *all* fusion peptides "regardless of
 predicted HLA binding", which is how they found it at all. A poly-glutamate
