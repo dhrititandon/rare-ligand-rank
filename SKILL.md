@@ -70,7 +70,7 @@ before any real run**:
 ```bash
 python $PACK/tool/scripts/selftest.py   # 28 checks, the scoring model
 python $PACK/selftest_novel.py          # 54 checks, the junction machinery
-python $PACK/selftest_variants.py       # 73 checks, variants, fusions, TE inputs
+python $PACK/selftest_variants.py       # 74 checks, variants, fusions, TE inputs
 ```
 
 `$PACK/examples/` holds a miniature, self-consistent dataset: a 7 kb genome,

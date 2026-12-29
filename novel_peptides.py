@@ -109,10 +109,18 @@ def read_gtf_exons(path, feature="exon"):
     tid_re = re.compile(r'transcript_id "([^"]+)"')
     gid_re = re.compile(r'gene_name "([^"]+)"')
     gid2_re = re.compile(r'gene_id "([^"]+)"')
-    # GENCODE writes gene_type/transcript_type, Ensembl gene_biotype. Take
-    # whichever is there; an empty string means the GTF does not say.
-    bt_re = re.compile(r'(?:transcript_type|transcript_biotype|gene_type|'
-                       r'gene_biotype) "([^"]+)"')
+    # GENCODE writes gene_type/transcript_type, Ensembl gene_biotype. The
+    # TRANSCRIPT's own type is what every biotype flag here documents, and the
+    # two differ for most of the annotation: GENCODE v34 has 84,068
+    # protein_coding transcripts but 153,435 transcripts of protein_coding
+    # GENES, the rest of them retained introns, NMD isoforms and processed
+    # transcripts. One regex with all four spellings in it picks whichever
+    # attribute comes FIRST in the line, which for GENCODE is gene_type, so
+    # "protein_coding" used to mean "any isoform of a coding gene". Ask for
+    # the transcript's type first and fall back to the gene's only when the
+    # GTF does not carry one. An empty string means the GTF does not say.
+    bt_re = re.compile(r'(?:transcript_type|transcript_biotype) "([^"]+)"')
+    gbt_re = re.compile(r'(?:gene_type|gene_biotype) "([^"]+)"')
     with opener(path) as fh:
         for line in fh:
             if not line or line[0] == "#":
@@ -128,9 +136,12 @@ def read_gtf_exons(path, feature="exon"):
             if d is None:
                 g = gid_re.search(f[8]) or gid2_re.search(f[8])
                 b = bt_re.search(f[8])
+                gb = gbt_re.search(f[8])
                 d = tx[t] = {"chrom": f[0], "strand": f[6],
                              "gene": g.group(1) if g else t, "exons": [],
-                             "biotype": b.group(1) if b else ""}
+                             "biotype": (b or gb).group(1) if (b or gb)
+                             else "",
+                             "gene_biotype": gb.group(1) if gb else ""}
             d["exons"].append((int(f[3]), int(f[4])))
     for d in tx.values():
         d["exons"].sort()

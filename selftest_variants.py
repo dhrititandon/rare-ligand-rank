@@ -501,6 +501,25 @@ def main():
                    if r.returncode == 0 and os.path.exists(out) else set())
             return got, r
 
+        # The GTF carries both gene_type and transcript_type. A retained
+        # intron of a protein-coding gene is a transcript of a coding gene
+        # and is not itself coding, and the six-frame set must be built on
+        # the transcript's own type, not the gene's.
+        ri = os.path.join(d, "ri.gtf")
+        with open(ri, "w") as fh:
+            fh.writelines(gtf)
+            fh.write("\t".join(
+                ["chrP", "test", "exon", "1", str(len(linc)), ".", "+", ".",
+                 'gene_id "CODINGP"; transcript_id "RI-201"; '
+                 'gene_type "protein_coding"; gene_name "CODINGP"; '
+                 'transcript_type "retained_intron";']) + "\n")
+        bt = np_.read_gtf_exons(ri)
+        check("a retained intron of a coding gene is typed on the "
+              "transcript, not on the gene",
+              bt["RI-201"]["biotype"] == "retained_intron"
+              and bt["RI-201"]["gene_biotype"] == "protein_coding",
+              f"{bt['RI-201'].get('biotype')}")
+
         excl_only, r_e = nc_run(["--sixframe-exclude-biotypes", "lincRNA"],
                                 "excl")
         recorded, r_r = nc_run(["--sixframe-exclude-biotypes", "lincRNA",
