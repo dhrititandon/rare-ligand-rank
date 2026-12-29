@@ -382,9 +382,15 @@ def main(argv=None) -> int:
             print(f"  {len(unranked):,} of {len(rows):,} rows are unranked for "
                   f"want of abundance data.", file=sys.stderr)
     if not have_expr:
-        print("NOTE: no transcript abundance was supplied, so "
-              "expression_weight is 1 for every peptide and contributed "
-              "nothing to the ranking.", file=sys.stderr)
+        # Do not say the abundance was never supplied: the usual cause is a
+        # table that WAS supplied and then matched no candidate, and saying
+        # otherwise sends the reader looking in the wrong place.
+        print("NOTE: no candidate carried a usable abundance, so "
+              "expression_weight is 1 for every peptide — the maximum, not "
+              "zero — and the ranking is binding-only. If you did pass an "
+              "abundance table, its identifiers did not match any candidate's "
+              "gene or transcript; check the warnings from the generation "
+              "step.", file=sys.stderr)
     if seen:
         novel = sum(1 for r in rows if not r["seen_in_peptidome"])
         print(f"{novel:,} of {len(rows):,} are not in your peptidome.",

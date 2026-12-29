@@ -933,17 +933,7 @@ def main():
         rows = kept
     log(f"{len(rows):,} peptides survive as genuinely novel")
 
-    tpm = {}
-    if a.expression:
-        with open(a.expression) as fh:
-            for r in csv.DictReader(fh, delimiter="\t"):
-                try:
-                    v = float(r.get("tpm", ""))
-                except ValueError:
-                    continue
-                gname = (r.get("gene_symbol") or "").strip()
-                if gname:
-                    tpm[gname] = max(v, tpm.get(gname, 0.0))
+    tpm = read_abundance(a.expression) if a.expression else {}
     fields = ["sample_id", "peptide", "hla_allele", "gene", "tpm", "origin",
               "transcript", "chrom", "junction", "strand", "frame",
               "frame_support", "biotype", "n_flank", "c_flank",
@@ -953,6 +943,7 @@ def main():
         w = csv.DictWriter(fh, delimiter="\t", fieldnames=fields,
                            extrasaction="ignore", lineterminator="\n")
         w.writeheader()
+        joined = 0
         for r in rows:
             # Transcript first, then gene. A TE or de novo table is keyed by
             # transcript id, and several transcripts of one gene can carry
@@ -961,8 +952,29 @@ def main():
             t_ = r.get("transcript", "")
             r["tpm"] = (tpm[t_] if t_ in tpm
                         else tpm.get(r["gene"], ""))
+            if r["tpm"] != "":
+                joined += 1
             w.writerow(r)
     log(f"wrote {a.out} ({len(rows):,} rows)")
+    if a.expression and rows:
+        if not tpm:
+            log(f"  WARNING: no usable rows were read from --expression "
+                f"({a.expression}), so every candidate is written with no "
+                f"abundance and the ranking will be binding-only. The "
+                f"abundance term is NOT dropped downstream: it becomes 1 for "
+                f"every peptide, the maximum.")
+        elif not joined:
+            log(f"  WARNING: --expression names {len(tpm):,} identifier(s) "
+                f"but none of them matched any candidate's transcript or "
+                f"gene, so every candidate is written with no abundance and "
+                f"the ranking will be binding-only. Identifiers in the table "
+                f"look like: {', '.join(sorted(tpm)[:3])}; candidates carry "
+                f"transcripts like {rows[0].get('transcript', '')!r} and "
+                f"genes like {rows[0].get('gene', '')!r}. A transcript "
+                f"version suffix on one side only is the usual cause.")
+        elif joined < len(rows):
+            log(f"  {len(rows) - joined:,} of {len(rows):,} candidates got no "
+                f"abundance from --expression; their tpm column is empty")
     if a.orf_fasta:
         kept = {r.get("orf_id") for r in rows if r.get("orf_id")}
         with open(a.orf_fasta, "w") as fh:
@@ -1024,6 +1036,51 @@ def grep_hits(peps, fasta, protein=True):
             if buf:
                 out.write("".join(buf).upper() + "\n")
         return _grep(peps, flat, td)
+
+
+# The column names run_pipeline.read_tpm accepts, kept in step with it. This
+# file used to look for a column called exactly "gene_symbol", which is what
+# select_abundance.py writes; a table headed transcript_id, which is what a
+# published supplementary table ships and what --tpm documents as acceptable,
+# was read by run_pipeline and then silently ignored here, so every candidate
+# went out with no abundance and the scorer gave them all the maximum weight.
+ABUNDANCE_KEY_COLS = ("gene_symbol", "gene", "gene_name", "symbol", "gene_id",
+                      "transcript_id", "transcript", "target_id", "name", "id")
+ABUNDANCE_VALUE_COLS = ("tpm", "fpkm", "cpm", "expression", "abundance",
+                        "rpkm")
+
+
+def read_abundance(path):
+    """Abundance table -> {identifier: value}, keeping the max per identifier.
+
+    Accepts tab- or comma-separated input and any of the key and value column
+    names run_pipeline.read_tpm accepts, so that the two readers of the same
+    --tpm file agree about what it is called.
+    """
+    out = {}
+    with opener(path) as fh:
+        head = fh.readline()
+    delim = "\t" if "\t" in head else ("," if "," in head else "\t")
+    with opener(path) as fh:
+        rdr = csv.DictReader(fh, delimiter=delim)
+        low = {k.strip().lower(): k for k in (rdr.fieldnames or [])}
+        gcol = next((low[k] for k in ABUNDANCE_KEY_COLS if k in low), None)
+        vcol = next((low[k] for k in ABUNDANCE_VALUE_COLS if k in low), None)
+        if not gcol or not vcol:
+            log(f"  WARNING: {path}: no recognised identifier and abundance "
+                f"column pair. Saw: {rdr.fieldnames}. Expected one of "
+                f"{', '.join(ABUNDANCE_KEY_COLS)} and one of "
+                f"{', '.join(ABUNDANCE_VALUE_COLS)}.")
+            return out
+        for r in rdr:
+            try:
+                v = float((r.get(vcol) or "").strip())
+            except (TypeError, ValueError):
+                continue
+            g = (r.get(gcol) or "").strip()
+            if g:
+                out[g] = max(v, out.get(g, 0.0))
+    return out
 
 
 def expression_keys(path):
