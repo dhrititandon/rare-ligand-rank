@@ -70,7 +70,7 @@ before any real run**:
 ```bash
 python $PACK/tool/scripts/selftest.py   # 28 checks, the scoring model
 python $PACK/selftest_novel.py          # 54 checks, the junction machinery
-python $PACK/selftest_variants.py       # 74 checks, variants, fusions, TE inputs
+python $PACK/selftest_variants.py       # 68 checks, variants, fusions, TE inputs
 ```
 
 `$PACK/examples/` holds a miniature, self-consistent dataset: a 7 kb genome,
@@ -199,6 +199,10 @@ Two helpers build the reference inputs:
 ```bash
 # the six-frame FASTA, if you would rather have it as a file than use --build-sixframe
 python $PACK/make_transcriptome.py --reference-gtf ... --genome ... --out tx.fa.gz
+
+# the CDS-only version, which is what --six-frame-coding searches
+python $PACK/make_transcriptome.py --reference-gtf ... --genome ... \
+    --feature CDS --out cds.fa.gz
 
 # the normals junction panel, from GTEx or from the user's own normals
 python $PACK/known_junctions.py --gtex GTEx_..._junctions.gct.gz \
@@ -341,35 +345,30 @@ State these when reporting results. Each one has bitten this pipeline.
    frame of the reference CDS, so an unqualified search can only ever say
    yes.
 
-   For the non-coding class the fix is to narrow what is searched rather than to
-   excuse the class: `--noncoding` and `--lincrna` automatically pass
-   `--sixframe-biotypes protein_coding`, so the six-frame translation is
-   built out of the coding transcripts and nothing else. A hit then means
-   the peptide is already in a frame of a transcript that is **translated**,
-   which is real evidence, and the row is dropped like any other. Say which
-   biotypes the search set was built from; `MANIFEST.txt` and
-   `novel_report.txt` both record it.
+   **Two search sets, and no more.** `--six-frame` searches every annotated
+   transcript in the reference. `--six-frame-coding` searches the CDS of the
+   protein-coding transcripts and nothing else; it is the default when a
+   non-coding class is on, and it is what `--build-sixframe` then builds
+   (`reference_cds.fa.gz`, via `make_transcriptome.py --feature CDS`).
 
-   Do not go back to `--sixframe-exclude-biotypes lincRNA,lncRNA` for this.
-   Leaving the lincRNAs out still leaves every pseudogene, retained intron,
-   TEC and NMD transcript in the search set, so a candidate is discarded for
-   occurring in a frame of another sequence nothing translates, which is no
-   evidence at all. The flag is kept for the case where you really do mean a
-   blacklist. `--sixframe-include-noncoding` searches the whole FASTA, and
-   those rows are then kept with `in_reference_sixframe = yes` rather than
-   dropped.
+   The flag decides what a hit does to a non-coding ORF candidate, because
+   that is what the hit means. Under `--six-frame` such a peptide is in a
+   frame of its own source transcript by construction, so the search can only
+   say yes: the hit is recorded in `in_reference_sixframe` and the row is
+   kept. Under `--six-frame-coding` the source transcript is not in the set,
+   so the hit is evidence and the row is dropped like any other. The junction
+   and unannotated classes are dropped on a hit either way, which is the
+   question they are asking. Say which flag the run used; `MANIFEST.txt` and
+   `novel_report.txt` both record it.
 
    **A six-frame hit is always an untranslated frame.** The reference
    proteome check runs first, over the same peptides, and the translated
-   frames of the reference are the reference proteome. So whatever the
-   search set is built from, a peptide still standing at the six-frame step
-   can only match a frame nothing translates. For the junction and
-   unannotated classes that is still the right test, because the question
-   there is whether the sequence exists in the reference at all. For the
-   non-coding class it is not evidence that the peptide is already made, and
-   `--sixframe-noncoding record` keeps those rows with
-   `in_reference_sixframe = yes` instead of dropping them. Whichever you
-   use, say which, because it changes what "novel" means in the table.
+   frame of a CDS is the protein. So a peptide still standing at the
+   six-frame step can only have matched one of the other five frames. Under
+   `--six-frame-coding` that is still a drop, by design: the sequence is in
+   the reference. But do not report it as evidence that anything translates
+   the peptide, and do not report a dropped candidate as one the tool could
+   not predict. Read the ledger first.
 
    **Every drop is written down.** `dropped_candidates.tsv` in the run
    directory holds one row per discarded candidate with the reason and, for a

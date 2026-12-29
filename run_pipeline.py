@@ -95,10 +95,12 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 AA = set("ACDEFGHIKLMNPQRSTVWY")
 # Kept in step with novel_peptides.NONCODING_DEFAULT, which is the authority.
-# The six-frame search set, when the non-coding classes are on. Only a
-# transcript that is translated can tell you a candidate peptide is already
-# being made, so that is the whole set.
-SIXFRAME_BIOTYPES_DEFAULT = "protein_coding"
+# What each --six-frame flag means, for the log and the run report.
+SIXFRAME_MODE_SAYS = {
+    "all": "every annotated transcript in the reference (--six-frame)",
+    "coding": ("the CDS of the protein-coding transcripts only "
+               "(--six-frame-coding)"),
+}
 # The ledger's columns, kept in step with novel_peptides.DROPPED_FIELDS so the
 # two steps' drops land in one table.
 DROPPED_FIELDS = ("sample_id", "peptide", "hla_allele", "gene", "origin",
@@ -292,40 +294,25 @@ def main():
                          "(default intron1: STAR, regtools and GTEx). The "
                          "run prints what fraction of reference junctions "
                          "your file covers; if that is low, this is wrong.")
-    ap.add_argument("--sixframe-biotypes", default="",
-                    help="the ONLY transcript biotypes the six-frame search "
-                         "set is built from. Set to protein_coding "
-                         "automatically when --noncoding or --lincrna is "
-                         "given: the check is there to ask whether a "
-                         "candidate is already made from a transcript that is "
-                         "translated, and only a coding transcript can answer "
-                         "that. Leaving the non-coding biotypes out instead "
-                         "(--sixframe-exclude-biotypes) still leaves every "
-                         "pseudogene, retained intron and TEC transcript in "
-                         "the set, so a candidate is dropped for occurring in "
-                         "a frame of another un-translated transcript. Pass "
-                         "--sixframe-include-noncoding for the whole FASTA.")
-    ap.add_argument("--sixframe-exclude-biotypes", default="",
-                    help="the older, blunter form of --sixframe-biotypes: "
-                         "transcript biotypes to leave OUT of the six-frame "
-                         "search set rather than the ones to build it from. "
-                         "Give one or the other, not both.")
-    ap.add_argument("--sixframe-noncoding", default="drop",
-                    choices=["drop", "record"],
-                    help="what a six-frame hit does to a non-coding ORF "
-                         "candidate: drop the row (default) or keep it with "
-                         "in_reference_sixframe set. Because the reference "
-                         "proteome check runs first, a hit that reaches the "
-                         "six-frame step is always in a frame of the "
-                         "reference that nothing translates, so record is the "
-                         "reading that does not treat an untranslated frame "
-                         "as evidence the peptide is already made. Both are "
-                         "recorded either way: see dropped_candidates.tsv.")
-    ap.add_argument("--sixframe-include-noncoding", action="store_true",
-                    help="keep non-coding transcripts in the six-frame "
-                         "search set even with --noncoding. Hits are then "
-                         "recorded in in_reference_sixframe instead of "
-                         "dropping the row, because they say nothing.")
+    ap.add_argument("--six-frame", dest="six_frame", action="store_true",
+                    help="six-frame reference check against EVERY annotated "
+                         "transcript in the reference. A non-coding ORF "
+                         "peptide is in a frame of its own source transcript "
+                         "by construction, so for that class the search can "
+                         "only say yes: those hits are recorded in "
+                         "in_reference_sixframe and the rows are kept. The "
+                         "junction and unannotated classes are dropped on a "
+                         "hit, which is the question they are asking.")
+    ap.add_argument("--six-frame-coding", dest="six_frame_coding",
+                    action="store_true",
+                    help="the narrower check: six frames of the CDS of the "
+                         "protein-coding transcripts only, nothing else. The "
+                         "source transcript of a non-coding ORF is not in the "
+                         "set, so a hit is evidence and every class is dropped "
+                         "on one. This is the default when a non-coding class "
+                         "is on. With --build-sixframe the CDS FASTA is built "
+                         "for you; with your own --sixframe-fasta, give a CDS "
+                         "FASTA (make_transcriptome.py --feature CDS).")
     ap.add_argument("--known-junctions",
                     help="junctions seen in normal tissue, to subtract. "
                          "Without this the novel-junction class is novel "
@@ -687,7 +674,13 @@ def main():
         log("NOTE: --fusions was given but the class flags you chose do not "
             "include --fusion, so the fusion calls are not used.")
     do_novel = do_junction or do_intergenic or do_noncoding
-    excl_used = incl_used = ""
+    # Two ways to run the six-frame check and no more. Coding is the default
+    # whenever a non-coding class is on, because there the whole-transcriptome
+    # set contains the class's own source transcripts and can only say yes.
+    if a.six_frame and a.six_frame_coding:
+        sys.exit("give --six-frame or --six-frame-coding, not both")
+    sixframe_mode = "coding" if a.six_frame_coding else (
+        "all" if a.six_frame else ("coding" if do_noncoding else "all"))
     a.no_intergenic = not do_intergenic
 
     # ---- 0a. select which transcripts are worth tiling --------------------
@@ -760,14 +753,21 @@ def main():
         if a.sixframe_fasta:
             sys.exit("give either --build-sixframe or --sixframe-fasta, "
                      "not both")
-        built = os.path.join(a.out_dir, "reference_transcripts.fa.gz")
+        # The search set the mode asks for: whole transcripts for
+        # --six-frame, coding sequence alone for --six-frame-coding. Two
+        # different files, so two different names -- building one and using
+        # it for the other check would silently answer a different question.
+        feature = "CDS" if sixframe_mode == "coding" else "exon"
+        built = os.path.join(
+            a.out_dir, "reference_cds.fa.gz" if feature == "CDS"
+            else "reference_transcripts.fa.gz")
         if os.path.exists(built):
             log(f"\nreusing {built}")
         else:
-            log("\n=== step 0: building the transcript FASTA ===")
+            log(f"\n=== step 0: building the {feature} FASTA ===")
             subprocess.run(
                 [sys.executable, os.path.join(HERE, "make_transcriptome.py"),
-                 "--reference-gtf", a.reference_gtf,
+                 "--reference-gtf", a.reference_gtf, "--feature", feature,
                  "--genome", a.genome, "--out", built], check=True)
         a.sixframe_fasta = built
 
@@ -829,26 +829,11 @@ def main():
         # that is translated. The older form of this left the non-coding
         # biotypes out instead, which still asked the question against every
         # pseudogene and retained intron in the annotation.
-        excl = excl_used = a.sixframe_exclude_biotypes.strip()
-        incl = incl_used = a.sixframe_biotypes.strip()
-        if excl and incl:
-            sys.exit("give --sixframe-biotypes or "
-                     "--sixframe-exclude-biotypes, not both: they are two "
-                     "ways of saying the same thing")
-        if (do_noncoding and not excl and not incl
-                and not a.sixframe_include_noncoding):
-            incl = incl_used = SIXFRAME_BIOTYPES_DEFAULT
-        if incl and a.sixframe_fasta:
-            cmd += ["--sixframe-biotypes", incl]
-            log(f"  the six-frame search set is built from: {incl}")
-        elif excl and a.sixframe_fasta:
-            cmd += ["--sixframe-exclude-biotypes", excl]
-            log(f"  the six-frame search will leave out: {excl}")
-        elif excl or incl:
-            log("  the six-frame biotype restriction has nothing to act on "
-                "without a six-frame check")
-        cmd += ["--sixframe-noncoding", a.sixframe_noncoding,
-                "--dropped-out", os.path.join(a.out_dir,
+        if a.sixframe_fasta:
+            cmd += ["--sixframe-mode", sixframe_mode]
+            log(f"  six-frame search set: "
+                f"{SIXFRAME_MODE_SAYS[sixframe_mode]}")
+        cmd += ["--dropped-out", os.path.join(a.out_dir,
                                               "dropped_novel.tsv")]
         if do_noncoding:
             cmd += ["--noncoding", "--noncoding-genes",
@@ -1239,10 +1224,9 @@ def main():
                          + (f" and in at least one of {a.highlight_any}"
                             if a.highlight_any else "") + "\n")
         fh.write(f"  alleles: {a.alleles}\n  lengths: {a.lengths}\n")
-        fh.write(f"  six-frame search set built from biotypes: "
-                 f"{incl_used or '(every transcript in the FASTA)'}\n")
-        fh.write(f"  biotypes left out of the six-frame search: "
-                 f"{excl_used or '(none)'}\n")
+        sf_says = (SIXFRAME_MODE_SAYS[sixframe_mode] if a.sixframe_fasta
+                   else "(no six-frame check)")
+        fh.write(f"  six-frame search set: {sf_says}\n")
         fh.write(f"  binding term: {a.binding_term}\n")
         fh.write(f"  abundance cap: {a.expression_cap}\n")
         fh.write(f"  abundance denominator: "

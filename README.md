@@ -118,7 +118,7 @@ a real run:
 
 ```bash
 python selftest_novel.py          # 54 checks, junction and ORF generation
-python selftest_variants.py       # 74 checks, variants, fusions, novelty check
+python selftest_variants.py       # 68 checks, variants, fusions, novelty check
 python tool/scripts/selftest.py   # 28 checks, the scoring model
 ```
 
@@ -230,12 +230,15 @@ python run_pipeline.py \
 `--tpm` is your ordinary expression table, not a lincRNA-only one. The class
 tiles only the lincRNA genes that appear in it, because tiling every lincRNA in
 GENCODE is tens of millions of peptides; `--noncoding-genes` takes a different
-list if you want one. Enabling `--lincrna` also builds the six-frame search
-set out of `protein_coding` transcripts only, so a lincRNA ORF peptide is
-dropped when it is already in a frame of a transcript that is translated, and
-kept when the only thing it matches is another pseudogene or retained intron.
-Pass `--sixframe-biotypes` to name the set yourself, or
-`--sixframe-include-noncoding` to search the whole FASTA.
+list if you want one. Enabling `--lincrna` also makes the six-frame
+check `--six-frame-coding`: the search set is the CDS of the protein-coding
+transcripts and nothing else, so a lincRNA ORF peptide is dropped when that
+sequence is in a coding transcript and kept when the only copy is another
+pseudogene or retained intron. Pass `--six-frame` for the other option, every
+annotated transcript in the reference, where a hit on a non-coding candidate
+is recorded in `in_reference_sixframe` rather than dropping the row, because
+the candidate's own source transcript is in the set and the search can only
+say yes.
 
 ### 4. Somatic variants
 
@@ -408,7 +411,7 @@ this ligand" and "the tool rejected it, here is what it matched".
 | `n_flank`, `c_flank` | the flanking residues either side, for the cleavage models. Blank when only one side is known |
 | `junction_offset_in_peptide` | how many residues into the peptide the junction falls |
 | `orf_id` | identifier of the de novo ORF, matching `novel_orfs.faa` |
-| `in_reference_sixframe` | 1 if the peptide also occurs in a six-frame translation of the reference. For variants and fusions this is recorded rather than dropped, because a frameshift tail is an alternative frame of the reference by construction |
+| `in_reference_sixframe` | 1 if the peptide also occurs in a six-frame translation of the reference. For variants and fusions this is recorded rather than dropped, because a frameshift tail is an alternative frame of the reference by construction; under `--six-frame` the same holds for non-coding ORFs, whose own source transcript is in the search set |
 | `peptide_start` | position of the peptide within its source protein or ORF |
 | `peptide_occurrences` | how many times the peptide occurs in that source |
 
@@ -475,7 +478,7 @@ The last four appear only in matrix mode.
 
 | script | what it does |
 | --- | --- |
-| `make_transcriptome.py` | builds the six-frame reference FASTA from `--reference-gtf` and `--genome`, as a file instead of `--build-sixframe` |
+| `make_transcriptome.py` | builds the six-frame reference FASTA from `--reference-gtf` and `--genome`, as a file instead of `--build-sixframe`. `--feature CDS` gives the coding-sequence-only version that `--six-frame-coding` searches |
 | `known_junctions.py` | builds a normals junction panel from a GTEx `.gct` or your own STAR `SJ.out.tab` files |
 | `select_abundance.py` | the group selection step on its own |
 | `rank_candidates.py` | scoring and ranking only, for a candidate table you already have |

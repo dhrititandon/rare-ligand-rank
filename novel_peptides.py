@@ -537,49 +537,27 @@ def main():
                          "every lincRNA in GENCODE is tens of millions of "
                          "peptides, and the ones you have counts for are the "
                          "only ones you can rank anyway.")
-    ap.add_argument("--sixframe-exclude-biotypes", default="",
-                    help="comma-separated transcript biotypes to leave OUT of "
-                         "the six-frame search, e.g. lincRNA,lncRNA. The "
-                         "transcript ids are resolved from --reference-gtf, "
-                         "and GENCODE-style headers are matched on their "
-                         "biotype field as well. Use it with --noncoding: an "
-                         "ORF peptide from an annotated lincRNA is in a frame "
-                         "of that same lincRNA transcript by construction, so "
-                         "with those transcripts in the search set the check "
-                         "can only say yes. Leave them out and a hit means "
-                         "what it should: the peptide is in a frame of some "
-                         "OTHER reference transcript, and the non-coding row "
-                         "is then dropped like any other.")
-    ap.add_argument("--sixframe-biotypes", default="",
-                    help="comma-separated transcript biotypes that are the "
-                         "ONLY ones the six-frame search set is built from, "
-                         "e.g. protein_coding. The inverse of "
-                         "--sixframe-exclude-biotypes and the better way round "
-                         "for the non-coding classes: excluding lincRNA still "
-                         "leaves every pseudogene, retained intron and TEC "
-                         "transcript in the search set, so a non-coding ORF "
-                         "peptide is dropped for occurring in a frame of "
-                         "another un-translated transcript, which is no "
-                         "evidence that the peptide is canonical. Restricting "
-                         "the search to protein_coding asks the question that "
-                         "was meant: is this peptide in some frame of a "
-                         "transcript that is actually translated. Resolved "
-                         "from --reference-gtf, and GENCODE-style headers are "
-                         "matched on their biotype field as well. Cannot be "
-                         "combined with --sixframe-exclude-biotypes.")
-    ap.add_argument("--sixframe-noncoding", default="drop",
-                    choices=["drop", "record"],
-                    help="what a six-frame hit does to a non-coding ORF "
-                         "candidate once the search set has been restricted "
-                         "so that the hit is not a tautology. drop (default): "
-                         "discard the row. record: keep it and flag it in "
-                         "in_reference_sixframe. The case for record is that "
-                         "the reference proteome check runs first over the "
-                         "same peptides, so every hit still standing at this "
-                         "step is in a frame of the reference that nothing "
-                         "translates, which is not evidence that the peptide "
-                         "is already made. Either way the row's fate is on "
-                         "the record in --dropped-out or in the column.")
+    ap.add_argument("--sixframe-mode", default="all",
+                    choices=["all", "coding"],
+                    help="what the six-frame search set is. all (default): "
+                         "every annotated transcript in --sixframe-fasta, "
+                         "translated in six frames. coding: the CDS of the "
+                         "protein-coding transcripts only, which is the "
+                         "narrower check -- pass a CDS FASTA (see "
+                         "make_transcriptome.py --feature CDS) and the "
+                         "transcripts are restricted to the protein_coding "
+                         "ones named in --reference-gtf, so an NMD isoform's "
+                         "CDS is not in the set.\n"
+                         "The mode decides what a hit does to a non-coding ORF "
+                         "candidate, because that is what the hit means. Under "
+                         "all, such a peptide is in a frame of its own source "
+                         "transcript by construction, so the search can only "
+                         "say yes and the hit is recorded in "
+                         "in_reference_sixframe rather than dropping the row. "
+                         "Under coding the source transcript is not in the set, "
+                         "so a hit is evidence and the row is dropped like any "
+                         "other. The junction and unannotated classes are "
+                         "dropped either way.")
     ap.add_argument("--dropped-out",
                     help="write every candidate the reference check discards "
                          "to this TSV, one row per candidate, with the reason "
@@ -924,39 +902,32 @@ def main():
             remaining = [p for p in peps if p not in hits]
             log(f"six-frame check of {a.sixframe_fasta} "
                 f"({len(remaining):,} peptides still standing) …")
-            excl = [b.strip() for b in
-                    a.sixframe_exclude_biotypes.split(",") if b.strip()]
-            incl = [b.strip() for b in
-                    a.sixframe_biotypes.split(",") if b.strip()]
-            if excl and incl:
-                sys.exit("--sixframe-biotypes and --sixframe-exclude-biotypes "
-                         "are two ways of saying the same thing and cannot be "
-                         "combined: give the biotypes the search set is built "
-                         "FROM, or the ones left out of it, not both")
-            skip_ids, keep_ids = set(), set()
-            if excl or incl:
-                want = {b.lower() for b in (incl or excl)}
-                target = keep_ids if incl else skip_ids
-                n_tx = 0
-                for t, d in read_gtf_exons(a.reference_gtf).items():
-                    if (d.get("biotype") or "").lower() in want:
+            # coding mode restricts the set to the protein_coding transcripts
+            # the reference GTF names, so that an NMD isoform's CDS -- GENCODE
+            # gives those a CDS too -- is not in it. The FASTA itself should be
+            # coding sequence: make_transcriptome.py --feature CDS.
+            keep_ids, keep_bt, n_tx = set(), [], 0
+            if a.sixframe_mode == "coding":
+                keep_bt = ["protein_coding"]
+                for t, d in read_gtf_exons(a.reference_gtf,
+                                           feature="CDS").items():
+                    if (d.get("biotype") or "").lower() == "protein_coding":
                         n_tx += 1
-                        target.add(t)
-                        target.add(t.split(".")[0])
-                if incl:
-                    log(f"  building the search set from the {n_tx:,} "
-                        f"{'/'.join(incl)} transcripts only")
-                else:
-                    log(f"  leaving {n_tx:,} {'/'.join(excl)} transcripts out "
-                        f"of the search")
-                if not n_tx:
-                    log(f"  WARNING: no transcript in {a.reference_gtf} "
-                        f"carries any of those biotypes, so the restriction "
-                        f"falls back to the FASTA's own header fields and may "
-                        f"not act at all")
+                        keep_ids.add(t)
+                        keep_ids.add(t.split(".")[0])
+                log(f"  --six-frame-coding: the search set is the CDS of the "
+                    f"{n_tx:,} protein-coding transcripts in "
+                    f"{os.path.basename(a.reference_gtf)}")
+                if not keep_ids:
+                    log(f"  WARNING: {a.reference_gtf} names no protein_coding "
+                        f"transcript with a CDS, so the restriction falls back "
+                        f"to the FASTA's own header fields and may not act at "
+                        f"all")
+            else:
+                log("  --six-frame: the search set is every annotated "
+                    "transcript in the FASTA")
             sf_src = sixframe_hits(remaining, a.sixframe_fasta,
-                                   skip_ids=skip_ids, skip_biotypes=excl,
-                                   keep_ids=keep_ids, keep_biotypes=incl,
+                                   keep_ids=keep_ids, keep_biotypes=keep_bt,
                                    with_sources=True)
             sixframe = set(sf_src)
             log(f"  {len(sixframe):,} more found in a six-frame translation")
@@ -976,27 +947,17 @@ def main():
         # answer it. So the hit is recorded in in_reference_sixframe and the
         # row is kept. Pass --drop-sixframe for the old behaviour.
         #
-        # Whichever transcripts the search set is built from, a hit that
-        # reaches this step is in a frame that nothing translates: the
-        # translated frames of the reference are the reference proteome, and
-        # the proteome check has already run over the same peptides. So
-        # restricting the search set to protein_coding sharpens what a hit
-        # means for the junction and unannotated classes, where the question
-        # is whether the sequence exists in the reference at all, and does
-        # not make an untranslated frame any more translated for the
-        # non-coding class. --sixframe-noncoding says which of those two
-        # readings to apply.
+        # Under --six-frame-coding the source transcript is not in the set at
+        # all, so the hit is no longer a tautology and the row is dropped like
+        # any other. Worth knowing what such a hit is and is not: the proteome
+        # check has already run over the same peptides, and the translated
+        # frame of a CDS is the protein, so a peptide still standing here can
+        # only have matched one of the other five frames of a CDS. That is
+        # evidence the sequence exists in the reference, not evidence that
+        # anything translates it.
+        restricted = a.sixframe_mode == "coding"
         drop_sixframe_for = {"novel_junction", "unannotated"}
-        nc_want = {b.strip().lower() for b in a.noncoding_biotypes.split(",")
-                   if b.strip()}
-        sf_incl = {b.strip().lower() for b in a.sixframe_biotypes.split(",")
-                   if b.strip()}
-        restricted = bool(a.sixframe_exclude_biotypes.strip()
-                          or (sf_incl and not sf_incl & nc_want))
-        if restricted and a.sixframe_noncoding == "drop":
-            # The search set no longer contains the transcripts this class came
-            # from, so a hit is now evidence rather than a tautology, and the
-            # row is dropped like any other.
+        if restricted:
             drop_sixframe_for.add("noncoding_orf")
         for r in rows:
             r["in_reference_sixframe"] = ("yes" if r["peptide"] in sixframe
@@ -1126,11 +1087,11 @@ def main():
             fh.write(f"dropped as present in the reference: {len(dropped):,}\n")
             fh.write(f"surviving: {len(rows):,}\n")
             fh.write(f"reference check: {a.reference_check}\n")
-            sf_from = a.sixframe_biotypes or "(every transcript in the FASTA)"
-            fh.write(f"six-frame search set built from biotypes: "
-                     f"{sf_from}\n")
-            fh.write(f"biotypes left out of the six-frame search: "
-                     f"{a.sixframe_exclude_biotypes or '(none)'}\n")
+            sf_from = ("the CDS of the protein-coding transcripts "
+                       "(--six-frame-coding)" if a.sixframe_mode == "coding"
+                       else "every annotated transcript in the FASTA "
+                            "(--six-frame)")
+            fh.write(f"six-frame search set: {sf_from}\n")
             fh.write(f"dropped-candidate ledger: "
                      f"{a.dropped_out or '(not written)'}\n")
             fh.write(f"kept with in_reference_sixframe=yes: "
