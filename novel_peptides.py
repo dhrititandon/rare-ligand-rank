@@ -537,27 +537,27 @@ def main():
                          "every lincRNA in GENCODE is tens of millions of "
                          "peptides, and the ones you have counts for are the "
                          "only ones you can rank anyway.")
-    ap.add_argument("--sixframe-mode", default="all",
-                    choices=["all", "coding"],
-                    help="what the six-frame search set is. all (default): "
-                         "every annotated transcript in --sixframe-fasta, "
-                         "translated in six frames. coding: the CDS of the "
-                         "protein-coding transcripts only, which is the "
-                         "narrower check -- pass a CDS FASTA (see "
-                         "make_transcriptome.py --feature CDS) and the "
+    sf = ap.add_mutually_exclusive_group()
+    sf.add_argument("--six-frame", dest="sixframe_mode", action="store_const",
+                    const="all",
+                    help="the six-frame search set is every annotated "
+                         "transcript in --sixframe-fasta. A non-coding ORF "
+                         "peptide is in a frame of its own source transcript "
+                         "by construction, so for that class the search can "
+                         "only say yes: the hit is recorded in "
+                         "in_reference_sixframe and the row is kept. The "
+                         "junction and unannotated classes are dropped on a "
+                         "hit, which is the question they are asking.")
+    sf.add_argument("--six-frame-coding", dest="sixframe_mode",
+                    action="store_const", const="coding",
+                    help="the narrower set: the CDS of the protein-coding "
+                         "transcripts only. Pass a CDS FASTA (see "
+                         "make_transcriptome.py --feature CDS); the "
                          "transcripts are restricted to the protein_coding "
                          "ones named in --reference-gtf, so an NMD isoform's "
-                         "CDS is not in the set.\n"
-                         "The mode decides what a hit does to a non-coding ORF "
-                         "candidate, because that is what the hit means. Under "
-                         "all, such a peptide is in a frame of its own source "
-                         "transcript by construction, so the search can only "
-                         "say yes and the hit is recorded in "
-                         "in_reference_sixframe rather than dropping the row. "
-                         "Under coding the source transcript is not in the set, "
-                         "so a hit is evidence and the row is dropped like any "
-                         "other. The junction and unannotated classes are "
-                         "dropped either way.")
+                         "CDS is not in the set either. The source transcript "
+                         "of a non-coding ORF is not in the set, so a hit is "
+                         "evidence and every class is dropped on one.")
     ap.add_argument("--no-abundance-gene-fallback",
                     dest="abundance_gene_fallback", action="store_false",
                     help="do not give a tiled isoform with no row of its own "
@@ -630,6 +630,16 @@ def main():
                          "entry to look the sequence up in.")
     ap.add_argument("--report", default="")
     a = ap.parse_args()
+    # Checked here rather than where the search set is built, so that a run
+    # missing it stops in a second instead of after an hour of tiling.
+    if a.reference_check == "sixframe" and not a.sixframe_mode:
+        ap.error("--reference-check sixframe needs --six-frame or "
+                 "--six-frame-coding: the two search sets answer different "
+                 "questions, and which one a run used has to be on the "
+                 "command rather than inferred from the other flags. "
+                 "--six-frame is every annotated transcript; "
+                 "--six-frame-coding is the CDS of the protein-coding "
+                 "transcripts, which is what the non-coding classes want.")
     lengths = sorted({int(x) for x in a.lengths.split(",")})
     log = lambda *m: print(*m, file=sys.stderr)
 

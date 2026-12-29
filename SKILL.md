@@ -70,7 +70,7 @@ before any real run**:
 ```bash
 python $PACK/tool/scripts/selftest.py   # 28 checks, the scoring model
 python $PACK/selftest_novel.py          # 54 checks, the junction machinery
-python $PACK/selftest_variants.py       # 74 checks, variants, fusions, TE inputs
+python $PACK/selftest_variants.py       # 76 checks, variants, fusions, TE inputs
 ```
 
 `$PACK/examples/` holds a miniature, self-consistent dataset: a 7 kb genome,
@@ -92,7 +92,7 @@ python $PACK/run_pipeline.py \
     --vcf           sample.vcf \
     --alleles       "HLA-A*02:01,HLA-B*07:02" \
     --sample-id      SAMPLE_ID \
-    --build-sixframe \
+    --build-sixframe --six-frame \
     --known-junctions normals_junctions.tsv \
     --out-dir       run_SAMPLE_ID
 ```
@@ -345,11 +345,15 @@ State these when reporting results. Each one has bitten this pipeline.
    frame of the reference CDS, so an unqualified search can only ever say
    yes.
 
-   **Two search sets, and no more.** `--six-frame` searches every annotated
-   transcript in the reference. `--six-frame-coding` searches the CDS of the
-   protein-coding transcripts and nothing else; it is the default when a
-   non-coding class is on, and it is what `--build-sixframe` then builds
-   (`reference_cds.fa.gz`, via `make_transcriptome.py --feature CDS`).
+   **Two search sets, and no more, and one of them has to be named.**
+   `--six-frame` searches every annotated transcript in the reference.
+   `--six-frame-coding` searches the CDS of the protein-coding transcripts and
+   nothing else, and is what a non-coding run wants; `--build-sixframe` then
+   builds `reference_cds.fa.gz` through `make_transcriptome.py --feature CDS`
+   rather than the transcript FASTA. One of the two is required on any run
+   that does a six-frame check at all, so that the command says which set it
+   used; a run with neither `--sixframe-fasta` nor `--build-sixframe` does no
+   six-frame check and takes neither flag.
 
    The flag decides what a hit does to a non-coding ORF candidate, because
    that is what the hit means. Under `--six-frame` such a peptide is in a

@@ -347,7 +347,8 @@ def main():
                  "--proteome", os.path.join(EX, "proteome.fa"),
                  "--sixframe-fasta",
                  os.path.join(EX, "reference_transcripts.fa"),
-                 "--reference-check", "sixframe", "--lengths", "9",
+                 "--reference-check", "sixframe", "--six-frame",
+                 "--lengths", "9",
                  "--alleles", "HLA-A*02:01", "--out", out] + extra,
                 capture_output=True, text=True)
             if r.returncode != 0 or not os.path.exists(out):
@@ -411,7 +412,7 @@ def main():
                  "--reference-gtf", os.path.join(EX, "reference.gtf"),
                  "--genome", os.path.join(EX, "genome.fa"),
                  "--proteome", os.path.join(EX, "proteome.fa"),
-                 "--sixframe-fasta", cds, "--sixframe-mode", "coding",
+                 "--sixframe-fasta", cds, "--six-frame-coding",
                  "--reference-check", "sixframe", "--lengths", "9",
                  "--alleles", "HLA-A*02:01", "--out", out] + extra,
                 capture_output=True, text=True)
@@ -510,7 +511,7 @@ def main():
                 [sys.executable, os.path.join(HERE, "novel_peptides.py"),
                  "--gtf", gtf_, "--reference-gtf", gtf_, "--genome", gp,
                  "--proteome", prot, "--sixframe-fasta", fasta,
-                 "--sixframe-mode", mode,
+                 f"--{mode}",
                  "--reference-check", "sixframe", "--lengths", "9",
                  "--no-junction", "--no-unannotated", "--noncoding",
                  "--noncoding-biotypes", "lincRNA",
@@ -526,9 +527,9 @@ def main():
         g_c, tx_c, cds_c = setup(with_coding, "coding")
         g_p, tx_p, cds_p = setup(base, "pseudo")
 
-        all_kept, r_all = nc_run(g_c, tx_c, "all", "all")
-        cod_kept, r_cod = nc_run(g_c, cds_c, "coding", "cod")
-        pseudo_kept, r_ps = nc_run(g_p, cds_p, "coding", "ps")
+        all_kept, r_all = nc_run(g_c, tx_c, "six-frame", "all")
+        cod_kept, r_cod = nc_run(g_c, cds_c, "six-frame-coding", "cod")
+        pseudo_kept, r_ps = nc_run(g_p, cds_p, "six-frame-coding", "ps")
 
         check("--six-frame searches every annotated transcript, so the "
               "lincRNA's own peptides hit and are recorded, not dropped",
@@ -551,6 +552,30 @@ def main():
               "the rows stand instead of being dropped for matching a "
               "sequence nothing translates", len(pseudo_kept) > 0,
               f"rc={r_ps.returncode}; {(r_ps.stderr or '')[-300:]}")
+
+        missing = subprocess.run(
+            [sys.executable, os.path.join(HERE, "novel_peptides.py"),
+             "--gtf", g_c, "--reference-gtf", g_c, "--genome", gp,
+             "--proteome", prot, "--sixframe-fasta", tx_c,
+             "--reference-check", "sixframe", "--lengths", "9",
+             "--out", os.path.join(d, "nomode.tsv")],
+            capture_output=True, text=True)
+        check("a six-frame check with neither flag is refused, so which "
+              "search set a run used is always on the command",
+              missing.returncode != 0
+              and "--six-frame or --six-frame-coding" in missing.stderr,
+              f"rc={missing.returncode}; {(missing.stderr or '')[-200:]}")
+        both = subprocess.run(
+            [sys.executable, os.path.join(HERE, "novel_peptides.py"),
+             "--gtf", g_c, "--reference-gtf", g_c, "--genome", gp,
+             "--proteome", prot, "--sixframe-fasta", tx_c,
+             "--reference-check", "sixframe", "--lengths", "9",
+             "--six-frame", "--six-frame-coding",
+             "--out", os.path.join(d, "bothmode.tsv")],
+            capture_output=True, text=True)
+        check("and naming both at once is refused too",
+              both.returncode != 0 and "not allowed with" in both.stderr,
+              f"rc={both.returncode}")
 
         # The GTF carries both gene_type and transcript_type. A retained
         # intron of a protein-coding gene is a transcript of a coding gene
@@ -695,7 +720,8 @@ def main():
                  "--proteome", os.path.join(EX, "proteome.fa"),
                  "--sixframe-fasta",
                  os.path.join(EX, "reference_transcripts.fa"),
-                 "--reference-check", "sixframe", "--lengths", "9",
+                 "--reference-check", "sixframe", "--six-frame",
+                 "--lengths", "9",
                  "--alleles", "HLA-A*02:01", "--no-junction",
                  "--unannotated-vs", mode, "--unannotated-pad", "0",
                  "--out", out], capture_output=True, text=True)

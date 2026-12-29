@@ -128,6 +128,7 @@ def main():
              "--genome", p + "genome.fa", "--lengths", "9",
              "--alleles", "HLA-A*02:01", "--expression", p + "expr.tsv",
              "--patient", "TEST", "--reference-check", "sixframe",
+             "--six-frame",
              "--proteome", p + "ref_proteome.fa",
              "--sixframe-fasta", p + "ref_transcripts.fa",
              "--out", out, "--orf-fasta", p + "orfs.faa",

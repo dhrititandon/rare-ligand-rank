@@ -713,8 +713,23 @@ def main():
     # set contains the class's own source transcripts and can only say yes.
     if a.six_frame and a.six_frame_coding:
         sys.exit("give --six-frame or --six-frame-coding, not both")
-    sixframe_mode = "coding" if a.six_frame_coding else (
-        "all" if a.six_frame else ("coding" if do_noncoding else "all"))
+    if (a.sixframe_fasta or a.build_sixframe) and not (a.six_frame
+                                                       or a.six_frame_coding):
+        would = "--six-frame-coding" if do_noncoding else "--six-frame"
+        sys.exit(
+            f"this run does a six-frame reference check, so it needs "
+            f"--six-frame or --six-frame-coding. The two search sets answer "
+            f"different questions and which one a run used has to be on the "
+            f"command, not inferred from the other flags: a reader of the "
+            f"command should not have to know that a non-coding class "
+            f"changes it.\n"
+            f"  --six-frame          every annotated transcript in the "
+            f"reference\n"
+            f"  --six-frame-coding   the CDS of the protein-coding "
+            f"transcripts only\n"
+            f"For the classes this command asks for, {would} is the one that "
+            f"used to be chosen for you.")
+    sixframe_mode = "coding" if a.six_frame_coding else "all"
     a.no_intergenic = not do_intergenic
 
     # ---- 0a. select which transcripts are worth tiling --------------------
@@ -864,7 +879,8 @@ def main():
         # biotypes out instead, which still asked the question against every
         # pseudogene and retained intron in the annotation.
         if a.sixframe_fasta:
-            cmd += ["--sixframe-mode", sixframe_mode]
+            cmd += ["--six-frame-coding" if sixframe_mode == "coding"
+                    else "--six-frame"]
             log(f"  six-frame search set: "
                 f"{SIXFRAME_MODE_SAYS[sixframe_mode]}")
         cmd += ["--dropped-out", os.path.join(a.out_dir,
