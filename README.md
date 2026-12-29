@@ -223,9 +223,17 @@ python run_pipeline.py \
     --noncoding-genes tpm.tsv \
     --alleles         "HLA-A*02:01" \
     --sample-id       Treatment_1 \
-    --build-sixframe \
+    --build-sixframe --six-frame-coding \
     --out-dir         run_lincrna
 ```
+
+`--six-frame-coding` is the default here and is shown only to make the run
+self-documenting. It also decides which FASTA `--build-sixframe` writes:
+`reference_cds.fa.gz` in coding mode, `reference_transcripts.fa.gz` under
+`--six-frame`. The two are different search sets under different names, so a
+FASTA built for one run can be reused by another only if both used the same
+flag; point a coding run at a whole-transcript FASTA and the check silently
+answers a wider question.
 
 `--tpm` is your ordinary expression table, not a lincRNA-only one. The class
 tiles only the lincRNA genes that appear in it, because tiling every lincRNA in
