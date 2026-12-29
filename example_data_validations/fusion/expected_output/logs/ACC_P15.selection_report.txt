@@ -1,0 +1,23 @@
+matrix: /tmp/fusion_pack_unz/fusion_pack/inputs/transcript_tpm_with_fusions-2.tsv
+test group:      TEST = ACC_P15
+reference group: REF = MSK-HN1, ACC_M9, ACC_P11, ACC_M1, ACC_P18, ACC_P13, ACC_P14
+columns ignored: transcript_type, gene_id, gene_symbol, fusion_supported, supported_in, high_confidence
+
+mode: either
+  min log2 fold change: 1.0
+  min TPM in TEST: 1.0
+  samples of TEST that must be on: 1 of 1
+  every sample of REF at or below: 0.5
+  pseudocount on both means: 1.0
+
+selected 3,605 of 195,876
+  differential only: 3,011
+  unique only:       86
+  both rules:        508
+
+abundance passed on: the TEST group mean, so the ranking still weights the more expressed of the selected transcripts higher.
+
+caveats
+  - 1 samples in the smaller group: no test statistic, selection is on effect size alone
+  - no statistical test selected anything here, and no multiple-testing correction was applied. For calibrated differential expression use DESeq2 or limma-voom on the counts and feed the result in as the matrix
+  - a TPM ratio is not a molecule ratio if library composition shifted between the groups

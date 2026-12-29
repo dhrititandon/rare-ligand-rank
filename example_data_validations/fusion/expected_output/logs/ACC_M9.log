@@ -1,0 +1,148 @@
+=== step 0a: selecting transcripts by group ===
+195,876 rows, 14 sample columns in /tmp/fusion_pack_unz/fusion_pack/inputs/transcript_tpm_with_fusions-2.tsv
+test TEST = ACC_M9
+reference REF = MSK-HN1, ACC_P11, ACC_M1, ACC_P18, ACC_P15, ACC_P13, ACC_P14
+mode either
+  note: fewer than 3 samples in a group, so no test statistic is reported. Selection is on effect size, which is the honest thing to do at this n.
+wrote /home/user/work/out/ACC_M9/selected_abundance.tsv (1,214 of 195,876 transcripts, abundance = the TEST mean)
+wrote /home/user/work/out/ACC_M9/selection_stats.tsv
+wrote /home/user/work/out/ACC_M9/selection_report.txt
+  the abundance table is now /home/user/work/out/ACC_M9/selected_abundance.tsv, so --min-tpm and the abundance weighting apply to the selected transcripts only
+1,214 genes in /home/user/work/out/ACC_M9/selected_abundance.tsv
+
+=== step 1c: gene fusions ===
+1,548 translatable fusions in /home/user/work/fusions_arriba.tsv (read as arriba)
+  368 skipped: no peptide_sequence (caller could not translate it)
+111,272 peptides before deduplication
+109,978 unique peptides before the novelty check
+novelty check against the proteome (102,020 peptides) …
+  32,508 found in the reference proteome
+74,030 peptides survive as genuinely novel
+wrote /home/user/work/out/ACC_M9/candidates_fusion.tsv (74,030 rows)
+  abundance: 485 rows from the junction's own row, 0 from the higher partner gene, 73,545 with none
+wrote /home/user/work/out/ACC_M9/fusion_proteins.faa (1,480 fusion proteins)
+wrote /home/user/work/out/ACC_M9/fusion_report.txt
+
+=== step 2.5: antigen generation terms ===
+/home/user/rare-ligand-rank/processing/signalp_free/sp_predict.py:58: RuntimeWarning: Mean of empty slice
+  x[N*20+0]=h[:5].mean(); x[N*20+1]=h[5:20].mean(); x[N*20+2]=h[20:35].mean()
+/home/user/rare-ligand-rank/.venv/lib/python3.13/site-packages/numpy/_core/_methods.py:136: RuntimeWarning: invalid value encountered in scalar divide
+  ret = ret.dtype.type(ret / rcount)
+1480 sequences, 103 called SP at threshold 0.9, 21 unscorable
+  signal peptides on the de novo ORFs predicted with the bundled model. See processing/signalp_free/README.md for what it gets wrong; pass --signalp to use SignalP 6.0 output instead, or --no-signal-prediction to skip.
+NetCleave not run (--netcleave-repo not given); proc_netcleave empty for every row
+ProteaSMM scored 389/485 peptides with both the constitutive and the immunoproteasome matrix (96 lacked the 6 upstream + 4 downstream residues the 10-residue window needs and were left empty)
+ProteaSMM scores are unbounded regression outputs on in-vitro digest data, not probabilities, and are NOT NetChop: compare them to each other, not to proc_netcleave
+ProteaSMM matrices: /home/user/rare-ligand-rank/processing/data/proteasmm.json — the published matrices of Tenzer et al., Cell Mol Life Sci 2005;62:1025, verified against figure 1 of the paper; reparameterised with alanine as the zero reference per column, which leaves window scores unchanged. Cite Tenzer et al.; epytope (BSD-3) is the machine-readable source.
+The constitutive/immuno difference is a tendency, not a measurement of proteasome form: both ProteaSMM training sets share a constitutive-proteasome casein digest, and ProteaSMM-i outperforms -c even on constitutive digests. A high proteasmm_immuno is not evidence that a peptide needs the immunoproteasome.
+no ERAP1 genotype supplied; the population-average activity (1.00x) was applied to every row
+UniProt signal-peptide annotation for 20188 genes
+SignalP predictions for 1480 non-UniProt ORFs
+ORF protein sequences for 1480 de novo ORFs, keyed by orf_id
+proteome sequences for 20604 genes, used to place each peptide relative to its signal peptide
+peptide placement relative to the signal peptide: mature=485
+0/485 rows lie inside a signal peptide and can reach MHC by the proteasome-free secretory route; only those have cterm_constraint_applies = 0. A peptide from the mature chain of a signal-peptide-bearing protein is processed the ordinary way, so the constraint still applies to it, and a peptide that straddles the signal-peptidase site counts as mature. 'unknown' is treated as mature, because removing the constraint raises a score and would promote the row.
+0/485 rows have no signal-peptide annotation (gene absent from UniProt and from any SignalP run); their signal_peptide column is empty, which is not the same as 0
+wrote /home/user/work/out/ACC_M9/candidates_with_generation.tsv and /home/user/work/out/ACC_M9/candidates_with_generation_generation_report.txt
+  no --netcleave-repo, so proc_netcleave is empty and the cleavage term still comes from MHCflurry
+  ProteaSMM gives proteasmm_const, proteasmm_immuno and their difference. These are unbounded regression scores, reported for the contrast, not folded into the score.
+  73,545 candidates dropped: their gene was not selected by the either rule fusion 73,545
+
+=== step 3: scoring and ranking 485 candidates ===
+  fusion: 485
+abundance normalised by 61,001.4 TPM (highest in /home/user/work/out/ACC_M9/selected_abundance.tsv)
+columns used: {'peptide': 'peptide', 'hla_allele': 'hla_allele', 'patient': 'sample_id', 'gene': 'gene', 'tpm': 'tpm', 'n_flank': 'n_flank', 'c_flank': 'c_flank', 'origin': 'origin'}
+485 usable candidates in 1 group(s); 0 dropped
+abundance normalised by 61,001.4 TPM, fixed
+  [ACC_M9] 485 peptides, 6 alleles (+abundance) (+flanks)
+alleles: HLA-A*01:01, HLA-A*02:01, HLA-A*03:01, HLA-A*24:02, HLA-B*07:02, HLA-C*07:01
+candidate source: peptide list
+  461 unique candidate peptides
+  441 peptides have flanking context on both sides, 20 do not
+  20 of those have one flank only and are scored without flanks: an empty flank is not a neutral placeholder, it inflates the processing score
+  scoring with the with-flanks processing model
+  scoring 441 peptides against 6 allele(s) with MHCflurry
+  scoring 20 peptides against 6 allele(s) with MHCflurry
+  detectability model: 69-feature logistic + sequence CNN (3 seeds), mean logit through a Platt layer, n=3462, detected=1050, 5-fold OOF AUC n/a (95% CI n/a)
+  abundance uncapped, normalised by 61,001.4 TPM (fixed on the command line)
+
+wrote 461 rows to /tmp/tmp0evyxgwf/scored.tsv
+
+What this ranking is, and is not
+  Composition predicts MS recovery of presented peptides. A 69-feature
+  logistic model and a sequence CNN are combined as the mean of their logits:
+      5-fold out-of-fold AUC [withheld] (95% CI [withheld]-[withheld]), n = 3,462
+      logistic alone, same folds: [withheld]
+  That transfers to independent material:
+      held-out melanoma elution AUC [withheld] (95% CI [withheld]-[withheld]), n = 623
+      logistic alone, same peptides: [withheld]; the gain is
+      [withheld] (95% CI [withheld] to [withheld]) by paired bootstrap
+  It does NOT predict immunogenicity:
+      AUC [withheld] (95% CI [withheld]-[withheld]) - the interval crosses chance
+  blind_spot_score is a triage ranking for ordering a synthesis panel,
+  not a calibrated probability and not an immunogenicity call.
+
+top 10 by blind_spot_score
+peptide	best_allele	affinity_nM	p_bind	p_detect	tpm	blind_spot_score	ms_bias_gap
+QFIDSSWYL	HLA-A*24:02	55.26	0.8812	0.0274	38.879	0.28669	0.0385
+TILDNSWYL	HLA-A*02:01	18.01	0.9446	0.1267	14.415	0.20477	0.3382
+TLQFIDSSWY	HLA-A*01:01	272.92	0.6247	0.0722	38.879	0.19388	0.5318
+ETLQFIDSSWY	HLA-A*01:01	377.28	0.5328	0.0832	38.879	0.16338	-0.0347
+APGIPPCAA	HLA-B*07:02	49.42	0.9169	0.0047	4.338	0.13872	0.4285
+FIDSLRICDW	HLA-A*01:01	1014.67	0.3072	0.0095	130.102	0.13466	0.0186
+APLASRAPGI	HLA-B*07:02	52.5	0.8935	0.0597	4.338	0.1277	0.8866
+QFIDSLRICDW	HLA-A*24:02	579.12	0.2822	0.0009	130.102	0.12475	-0.2441
+LQFIDSSWYL	HLA-A*02:01	130.14	0.3732	0.0152	38.879	0.12293	-0.0871
+HPRGAPLAS	HLA-B*07:02	52.5	0.8935	0.1646	4.338	0.11346	0.8573
+  0 of 485 rows are from a signal peptide; the cleavage term is dropped for them, not relaxed
+  top-50 tables written for: overall, fusion
+wrote ranked_blindspot.tsv (485 rows)
+  top-50 tables written for: overall, fusion
+wrote ranked_presence.tsv (485 rows)
+  [ACC_M9] 485 peptides, 6 alleles (+abundance) (+flanks) [--no-seqnet]
+alleles: HLA-A*01:01, HLA-A*02:01, HLA-A*03:01, HLA-A*24:02, HLA-B*07:02, HLA-C*07:01
+candidate source: peptide list
+  461 unique candidate peptides
+  441 peptides have flanking context on both sides, 20 do not
+  20 of those have one flank only and are scored without flanks: an empty flank is not a neutral placeholder, it inflates the processing score
+  scoring with the with-flanks processing model
+  scoring 441 peptides against 6 allele(s) with MHCflurry
+  scoring 20 peptides against 6 allele(s) with MHCflurry
+  detectability model: logistic alone, n=3462, detected=1050, 5-fold CV AUC n/a (95% CI n/a)
+  abundance uncapped, normalised by 61,001.4 TPM (fixed on the command line)
+
+wrote 461 rows to /tmp/tmp64f4kb10/scored.tsv
+
+What this ranking is, and is not
+  Composition predicts MS recovery of presented peptides. A 69-feature
+  logistic model and a sequence CNN are combined as the mean of their logits:
+      5-fold out-of-fold AUC [withheld] (95% CI [withheld]-[withheld]), n = 3,462
+      logistic alone, same folds: [withheld]
+  That transfers to independent material:
+      held-out melanoma elution AUC [withheld] (95% CI [withheld]-[withheld]), n = 623
+      logistic alone, same peptides: [withheld]; the gain is
+      [withheld] (95% CI [withheld] to [withheld]) by paired bootstrap
+  It does NOT predict immunogenicity:
+      AUC [withheld] (95% CI [withheld]-[withheld]) - the interval crosses chance
+  blind_spot_score is a triage ranking for ordering a synthesis panel,
+  not a calibrated probability and not an immunogenicity call.
+
+top 10 by blind_spot_score
+peptide	best_allele	affinity_nM	p_bind	p_detect	tpm	blind_spot_score	ms_bias_gap
+QFIDSSWYL	HLA-A*24:02	55.26	0.8812	0.0168	38.879	0.28979	0.0385
+TILDNSWYL	HLA-A*02:01	18.01	0.9446	0.1702	14.415	0.19459	0.3382
+ETLQFIDSSWY	HLA-A*01:01	377.28	0.5328	0.2098	38.879	0.14082	-0.0347
+FIDSLRICDW	HLA-A*01:01	1014.67	0.3072	0.0625	130.102	0.12746	0.0186
+TLQFIDSSWY	HLA-A*01:01	272.92	0.6247	0.3956	38.879	0.12631	0.5318
+QFIDSLRICDW	HLA-A*24:02	579.12	0.2822	0.0028	130.102	0.12452	-0.2441
+APGIPPCAA	HLA-B*07:02	49.42	0.9169	0.1241	4.338	0.12208	0.4285
+HPRGAPLAS	HLA-B*07:02	52.5	0.8935	0.1116	4.338	0.12065	0.8573
+LQFIDSSWYL	HLA-A*02:01	130.14	0.3732	0.0622	38.879	0.11706	-0.0871
+EPALHPRGAPL	HLA-B*07:02	67.51	0.7915	0.1967	4.338	0.09664	0.6844
+  0 of 485 rows are from a signal peptide; the cleavage term is dropped for them, not relaxed
+  top-50 tables written for: overall, fusion
+wrote ranked_blindspot_noseqnet.tsv (485 rows)
+  top-50 tables written for: overall, fusion
+wrote ranked_presence_noseqnet.tsv (485 rows)
+wrote /home/user/work/out/ACC_M9/run_report.txt
+wrote /home/user/work/out/ACC_M9/MANIFEST.txt

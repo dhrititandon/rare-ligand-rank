@@ -1,0 +1,21 @@
+input: /home/user/work/out/ACC_P15/candidates_with_generation.tsv
+columns used: {'peptide': 'peptide', 'hla_allele': 'hla_allele', 'patient': 'sample_id', 'gene': 'gene', 'tpm': 'tpm', 'n_flank': 'n_flank', 'c_flank': 'c_flank', 'origin': 'origin'}
+groups: 1
+  ACC_P15: 471 candidates, 6 alleles
+binding term: presentation
+flanks used: True
+abundance cap: none
+cleavage source: mhcflurry
+cterm constraint honoured: True
+inapplicable terms: median
+abundance denominator: 59508.2845
+
+blind-spot vs presence ranking (ensemble arm):
+  471 peptides in both
+  6 move by more than a quarter of the list between them; those are the ones whose position is driven by predicted MS detectability
+  top decile overlap: 44 of 47
+dropped rows: 0
+
+ensemble vs logistic-alone ranking:
+  443 of 471 peptides change rank at all
+  18 move by more than a tenth of the list

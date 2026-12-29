@@ -1,0 +1,15 @@
+fusion calls: /home/user/work/fusions_arriba.tsv (read as arriba)
+translatable fusions: 1,548
+  skipped, no peptide_sequence (caller could not translate it): 368
+surviving inframe_fusion peptides: 22,713
+surviving frameshift_fusion peptides: 51,317
+peptides before the novelty check: 109,978
+dropped as present in the reference: 32,508
+surviving: 74,030
+abundance from the junction's own row: 1,351
+abundance from the higher partner gene: 0
+no abundance at all: 72,679
+novelty check: proteome
+also present in a six-frame translation of the reference, recorded not dropped: 0
+
+the fused protein is the caller's translation, not ours: a wrong breakpoint or a wrong isoform there is a wrong peptide here
