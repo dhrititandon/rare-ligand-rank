@@ -98,7 +98,7 @@ ordinary self peptides.
 | OS | Linux or macOS. Not tested on Windows; WSL works. |
 | Python | 3.9 or newer, with `venv`. On a cluster, `module load python/3.11` or similar first. |
 | Compilers | none. Everything installs from wheels. |
-| Network | needed **once**, for pip and a ~200 MB MHCflurry model download. On a cluster run `setup.sh` on a login node, not inside a batch job. |
+| Network | needed **once**, for pip and a ~200 MB MHCflurry model download. MHCflurry 2.1 and later pull PyTorch, a ~2.6 GB wheel, so budget 20–30 minutes on an ordinary connection, most of it that one download. On a cluster run `setup.sh` on a login node, not inside a batch job. |
 | Disk | about 6 GB for the virtual environment and 200 MB for the models, both inside the clone. |
 | Memory | 4 GB for the example data; 32–48 GB for a human run with `--build-sixframe` or a TE annotation. |
 | Optional | NetCleave (your own checkout, `--netcleave-repo`) and SignalP 6.0 (`--signalp`). Neither is bundled. Without NetCleave that column is blank; without SignalP the bundled signal-peptide model is used. |
