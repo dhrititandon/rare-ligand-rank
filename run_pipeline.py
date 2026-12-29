@@ -95,56 +95,6 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 AA = set("ACDEFGHIKLMNPQRSTVWY")
 # Kept in step with novel_peptides.NONCODING_DEFAULT, which is the authority.
-# The six-frame search set, when the non-coding classes are on. Only a
-# transcript that is translated can tell you a candidate peptide is already
-# being made, so that is the whole set.
-SIXFRAME_BIOTYPES_DEFAULT = "protein_coding"
-# The ledger's columns, kept in step with novel_peptides.DROPPED_FIELDS so the
-# two steps' drops land in one table.
-DROPPED_FIELDS = ("sample_id", "peptide", "hla_allele", "gene", "origin",
-                  "transcript", "chrom", "junction", "strand", "frame",
-                  "frame_support", "biotype", "orf_id", "drop_reason",
-                  "drop_matched")
-
-
-def strip_version(k):
-    """ENST00000587961.1 -> ENST00000587961; anything else unchanged."""
-    return k.rsplit(".", 1)[0] if re.match(r"^\w+\.\d+$", k or "") else k
-
-
-def selection_index(selection):
-    """{version-stripped id: the id as the selection table spells it}.
-
-    A candidate carries the GTF's versioned transcript and a published
-    supplementary matrix is almost always keyed unversioned, so without this
-    the membership test misses every row and the run ranks nothing.
-    """
-    out = {}
-    for k in selection:
-        out.setdefault(strip_version(k), k)
-    return out
-
-
-def match_selection(r, selection, nover, fusion_alias):
-    """Which selected id covers this candidate row, or "" for none."""
-    keys = [r.get("transcript", ""), r.get("gene", "")]
-    if r.get("origin", "") == "fusion":
-        # A fusion candidate carries GENE1--GENE2 in both transcript and
-        # gene, which cannot tell two junctions of one pair apart. orf_id
-        # carries the junction, and that is the grain a transcript-level
-        # matrix is keyed at, so try it first and then the un-tagged alias of
-        # the quantifier's own id.
-        keys.insert(0, r.get("orf_id", ""))
-        keys.append(fusion_alias.get(r.get("orf_id", ""), ""))
-    keys = [k for k in keys if k]
-    for k in keys:
-        if k in selection:
-            return k
-    for k in keys:
-        hit = nover.get(strip_version(k))
-        if hit:
-            return hit
-    return ""
 NONCODING_BIOTYPES_DEFAULT = ("lincRNA,lncRNA,processed_transcript,antisense,"
                               "antisense_RNA,sense_intronic,sense_overlapping,"
                               "bidirectional_promoter_lncRNA,macro_lncRNA,"
@@ -292,35 +242,15 @@ def main():
                          "(default intron1: STAR, regtools and GTEx). The "
                          "run prints what fraction of reference junctions "
                          "your file covers; if that is low, this is wrong.")
-    ap.add_argument("--sixframe-biotypes", default="",
-                    help="the ONLY transcript biotypes the six-frame search "
-                         "set is built from. Set to protein_coding "
-                         "automatically when --noncoding or --lincrna is "
-                         "given: the check is there to ask whether a "
-                         "candidate is already made from a transcript that is "
-                         "translated, and only a coding transcript can answer "
-                         "that. Leaving the non-coding biotypes out instead "
-                         "(--sixframe-exclude-biotypes) still leaves every "
-                         "pseudogene, retained intron and TEC transcript in "
-                         "the set, so a candidate is dropped for occurring in "
-                         "a frame of another un-translated transcript. Pass "
-                         "--sixframe-include-noncoding for the whole FASTA.")
     ap.add_argument("--sixframe-exclude-biotypes", default="",
-                    help="the older, blunter form of --sixframe-biotypes: "
-                         "transcript biotypes to leave OUT of the six-frame "
-                         "search set rather than the ones to build it from. "
-                         "Give one or the other, not both.")
-    ap.add_argument("--sixframe-noncoding", default="drop",
-                    choices=["drop", "record"],
-                    help="what a six-frame hit does to a non-coding ORF "
-                         "candidate: drop the row (default) or keep it with "
-                         "in_reference_sixframe set. Because the reference "
-                         "proteome check runs first, a hit that reaches the "
-                         "six-frame step is always in a frame of the "
-                         "reference that nothing translates, so record is the "
-                         "reading that does not treat an untranslated frame "
-                         "as evidence the peptide is already made. Both are "
-                         "recorded either way: see dropped_candidates.tsv.")
+                    help="transcript biotypes to leave OUT of the six-frame "
+                         "search set. Set automatically to the non-coding "
+                         "biotypes in play when --noncoding or --lincrna is "
+                         "given, because an ORF peptide from an annotated "
+                         "lincRNA is in a frame of that same transcript by "
+                         "construction: with it in the search set the check can "
+                         "only say yes. Give a value here to override, or "
+                         "--sixframe-include-noncoding to switch it off.")
     ap.add_argument("--sixframe-include-noncoding", action="store_true",
                     help="keep non-coding transcripts in the six-frame "
                          "search set even with --noncoding. Hits are then "
@@ -687,7 +617,7 @@ def main():
         log("NOTE: --fusions was given but the class flags you chose do not "
             "include --fusion, so the fusion calls are not used.")
     do_novel = do_junction or do_intergenic or do_noncoding
-    excl_used = incl_used = ""
+    excl_used = ""
     a.no_intergenic = not do_intergenic
 
     # ---- 0a. select which transcripts are worth tiling --------------------
@@ -823,33 +753,20 @@ def main():
             cmd.append("--no-unannotated")
         if not do_junction:
             cmd.append("--no-junction")
-        # Build the search set out of the coding transcripts, so that a
-        # six-frame hit on a non-coding ORF peptide means what the check is
-        # there to establish: the peptide is already made from a transcript
-        # that is translated. The older form of this left the non-coding
-        # biotypes out instead, which still asked the question against every
-        # pseudogene and retained intron in the annotation.
+        # Leave the non-coding transcripts out of the search, so that a
+        # six-frame hit on a non-coding ORF peptide means it is in a frame of
+        # some OTHER reference transcript, rather than of the lincRNA it came
+        # from.
         excl = excl_used = a.sixframe_exclude_biotypes.strip()
-        incl = incl_used = a.sixframe_biotypes.strip()
-        if excl and incl:
-            sys.exit("give --sixframe-biotypes or "
-                     "--sixframe-exclude-biotypes, not both: they are two "
-                     "ways of saying the same thing")
-        if (do_noncoding and not excl and not incl
-                and not a.sixframe_include_noncoding):
-            incl = incl_used = SIXFRAME_BIOTYPES_DEFAULT
-        if incl and a.sixframe_fasta:
-            cmd += ["--sixframe-biotypes", incl]
-            log(f"  the six-frame search set is built from: {incl}")
-        elif excl and a.sixframe_fasta:
+        if do_noncoding and not excl and not a.sixframe_include_noncoding:
+            excl = excl_used = (a.noncoding_biotypes
+                                or NONCODING_BIOTYPES_DEFAULT)
+        if excl and a.sixframe_fasta:
             cmd += ["--sixframe-exclude-biotypes", excl]
             log(f"  the six-frame search will leave out: {excl}")
-        elif excl or incl:
-            log("  the six-frame biotype restriction has nothing to act on "
-                "without a six-frame check")
-        cmd += ["--sixframe-noncoding", a.sixframe_noncoding,
-                "--dropped-out", os.path.join(a.out_dir,
-                                              "dropped_novel.tsv")]
+        elif excl:
+            log("  --sixframe-exclude-biotypes has nothing to act on without "
+                "a six-frame check")
         if do_noncoding:
             cmd += ["--noncoding", "--noncoding-genes",
                     a.noncoding_genes or a.tpm]
@@ -988,7 +905,7 @@ def main():
               "junction_offset_in_peptide", "orf_id",
               "in_reference_sixframe"]
     if selection:
-        fields += ["selection", "log2fc", "highlight", "selection_key"]
+        fields += ["selection", "log2fc", "highlight"]
     # A quantifier tags its fusion rows (FUS|GENE1--GENE2|bp1|bp2) while the
     # fusion class names the same junction GENE1--GENE2|bp1|bp2, so the
     # un-tagged form of every selected id is registered as an alias. Built
@@ -997,56 +914,7 @@ def main():
     if selection:
         from fusion_peptides import untagged_fusion_keys  # noqa: E402
         fusion_alias = untagged_fusion_keys(selection)
-    # Two id questions the exact membership test used to get wrong, and both
-    # of them emptied real runs:
-    #
-    #   - a candidate carries the GTF's versioned transcript
-    #     (ENST00000587961.1) while a published supplementary matrix is keyed
-    #     unversioned (ENST00000587961), so nothing ever matched;
-    #   - the non-coding class admits a transcript whose GENE is in the
-    #     abundance table and then tiles every isoform of it, but a
-    #     transcript-level selection names only the isoform it picked, so the
-    #     candidates built from the other isoforms were discarded after being
-    #     built.
-    #
-    # Version suffixes are stripped on both sides, and a candidate whose own
-    # transcript was not selected inherits from a selected isoform of its own
-    # gene. selection_key records which id actually matched, so an inherited
-    # row is visible in the table rather than passing as a direct hit.
-    selection_nover = selection_index(selection)
-
-    def direct_key(r):
-        return match_selection(r, selection, selection_nover, fusion_alias)
-
-    gene_selected, n_inherited = {}, 0
-    if selection:
-        for p in parts:
-            with open(p) as fh:
-                for r in csv.DictReader(fh, delimiter="\t"):
-                    g = (r.get("gene") or "").strip()
-                    if g and g not in gene_selected:
-                        k = direct_key(r)
-                        if k:
-                            gene_selected[g] = k
     total, perclass, dropped = 0, {}, {}
-    # Every candidate this step discards goes here, beside the ones the
-    # reference check discarded in step 1. A drop that leaves no record is
-    # indistinguishable from a candidate that was never built, which is how
-    # eight of a paper's validated ligands came to be reported as "not
-    # predicted" by a run that had in fact built and then binned them.
-    ledger = os.path.join(a.out_dir, "dropped_candidates.tsv")
-    ledger_fh = open(ledger, "w", newline="")
-    ledger_w = csv.DictWriter(ledger_fh, delimiter="\t",
-                              fieldnames=list(DROPPED_FIELDS),
-                              extrasaction="ignore", lineterminator="\n")
-    ledger_w.writeheader()
-    n_ledger = 0
-    nov_dropped = os.path.join(a.out_dir, "dropped_novel.tsv")
-    if os.path.exists(nov_dropped):
-        with open(nov_dropped) as dfh:
-            for d in csv.DictReader(dfh, delimiter="\t"):
-                ledger_w.writerow(d)
-                n_ledger += 1
     with open(allc, "w", newline="") as fh:
         w = csv.DictWriter(fh, delimiter="\t", fieldnames=fields,
                            extrasaction="ignore", lineterminator="\n")
@@ -1062,40 +930,27 @@ def main():
                     # Transcript first, then gene: a TE or de novo table is
                     # keyed by transcript id, and the selection table carries
                     # whatever key the matrix had.
-                    g = direct_key(r)
-                    if not g:
-                        g = gene_selected.get((r.get("gene") or "").strip(),
-                                              "")
-                        if g:
-                            n_inherited += 1
+                    keys = [r.get("transcript", ""), r.get("gene", "")]
+                    if r.get("origin", "") == "fusion":
+                        # A fusion candidate carries GENE1--GENE2 in both
+                        # transcript and gene, which cannot tell two junctions
+                        # of one pair apart. orf_id carries the junction, and
+                        # that is the grain a transcript-level matrix is keyed
+                        # at, so try it first and then the un-tagged alias of
+                        # the quantifier's own id.
+                        keys.insert(0, r.get("orf_id", ""))
+                        keys.append(fusion_alias.get(r.get("orf_id", ""), ""))
+                    g = next((k for k in keys if k and k in selection), "")
                     if g not in selection:
                         dropped[r.get("origin", "")] = dropped.get(
                             r.get("origin", ""), 0) + 1
-                        d = dict(r)
-                        d["drop_reason"] = (
-                            f"no selected transcript or gene under the "
-                            f"{a.selection} rule")
-                        d["drop_matched"] = ""
-                        ledger_w.writerow(d)
-                        n_ledger += 1
                         continue
                     (row["selection"], row["log2fc"],
                      row["highlight"]) = selection[g]
-                    row["selection_key"] = g
                 w.writerow(row)
                 total += 1
                 perclass[r.get("origin", "")] = perclass.get(
                     r.get("origin", ""), 0) + 1
-    ledger_fh.close()
-    if os.path.exists(nov_dropped):
-        os.remove(nov_dropped)
-    log(f"  {n_ledger:,} discarded candidates recorded in {ledger}, each "
-        f"with the reason and, for a reference-check drop, the reference "
-        f"sequence that matched")
-    if n_inherited:
-        log(f"  {n_inherited:,} candidates were kept on a selected isoform of "
-            f"their own gene rather than on their own transcript; "
-            f"selection_key in the table says which")
     if a.max_candidates and total > a.max_candidates:
         sys.exit(
             f"{total:,} candidates, over the --max-candidates limit of "
@@ -1239,8 +1094,6 @@ def main():
                          + (f" and in at least one of {a.highlight_any}"
                             if a.highlight_any else "") + "\n")
         fh.write(f"  alleles: {a.alleles}\n  lengths: {a.lengths}\n")
-        fh.write(f"  six-frame search set built from biotypes: "
-                 f"{incl_used or '(every transcript in the FASTA)'}\n")
         fh.write(f"  biotypes left out of the six-frame search: "
                  f"{excl_used or '(none)'}\n")
         fh.write(f"  binding term: {a.binding_term}\n")

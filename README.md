@@ -118,7 +118,7 @@ a real run:
 
 ```bash
 python selftest_novel.py          # 54 checks, junction and ORF generation
-python selftest_variants.py       # 74 checks, variants, fusions, novelty check
+python selftest_variants.py       # 44 checks, variants, fusions, novelty check
 python tool/scripts/selftest.py   # 28 checks, the scoring model
 ```
 
@@ -230,12 +230,8 @@ python run_pipeline.py \
 `--tpm` is your ordinary expression table, not a lincRNA-only one. The class
 tiles only the lincRNA genes that appear in it, because tiling every lincRNA in
 GENCODE is tens of millions of peptides; `--noncoding-genes` takes a different
-list if you want one. Enabling `--lincrna` also builds the six-frame search
-set out of `protein_coding` transcripts only, so a lincRNA ORF peptide is
-dropped when it is already in a frame of a transcript that is translated, and
-kept when the only thing it matches is another pseudogene or retained intron.
-Pass `--sixframe-biotypes` to name the set yourself, or
-`--sixframe-include-noncoding` to search the whole FASTA.
+list if you want one. Enabling `--lincrna` also applies the reference check to
+known peptide-coding transcripts only.
 
 ### 4. Somatic variants
 
@@ -379,15 +375,6 @@ present), the `top50_presence_*` equivalents without the MS penalty, and
 `run_report.txt` for what was dropped and why. `*_noseqnet.tsv` copies are the
 logistic model alone, without the CNN.
 
-`dropped_candidates.tsv` is the other half of the story: one row for every
-candidate that was built and then discarded, with `drop_reason` (in the
-reference proteome, in a six-frame translation, or no selected transcript or
-gene) and `drop_matched`, the reference protein or the transcript and frame
-the peptide was found in. Without it a count in a report is all that survives
-a drop, and a peptide that was tiled and then filtered cannot be told from
-one the tool never built — which is the difference between "the tool missed
-this ligand" and "the tool rejected it, here is what it matched".
-
 ### Output column headers
 
 | column | meaning |
@@ -421,7 +408,6 @@ this ligand" and "the tool rejected it, here is what it matched".
 | `selection` | why it was selected: `unique` or `differential` |
 | `log2fc` | log2(test mean / reference mean), with `--pseudocount` added to both |
 | `highlight` | 1 if the transcript satisfied `--highlight-on` and `--highlight-any` |
-| `selection_key` | the identifier in the selection table this row was matched on. Usually the row's own transcript; when it is a different isoform of the same gene, the row was kept on that sibling's selection because the non-coding class tiles every isoform of a selected gene |
 
 The last four appear only in matrix mode.
 

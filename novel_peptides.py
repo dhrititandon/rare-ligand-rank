@@ -109,18 +109,10 @@ def read_gtf_exons(path, feature="exon"):
     tid_re = re.compile(r'transcript_id "([^"]+)"')
     gid_re = re.compile(r'gene_name "([^"]+)"')
     gid2_re = re.compile(r'gene_id "([^"]+)"')
-    # GENCODE writes gene_type/transcript_type, Ensembl gene_biotype. The
-    # TRANSCRIPT's own type is what every biotype flag here documents, and the
-    # two differ for most of the annotation: GENCODE v34 has 84,068
-    # protein_coding transcripts but 153,435 transcripts of protein_coding
-    # GENES, the rest of them retained introns, NMD isoforms and processed
-    # transcripts. One regex with all four spellings in it picks whichever
-    # attribute comes FIRST in the line, which for GENCODE is gene_type, so
-    # "protein_coding" used to mean "any isoform of a coding gene". Ask for
-    # the transcript's type first and fall back to the gene's only when the
-    # GTF does not carry one. An empty string means the GTF does not say.
-    bt_re = re.compile(r'(?:transcript_type|transcript_biotype) "([^"]+)"')
-    gbt_re = re.compile(r'(?:gene_type|gene_biotype) "([^"]+)"')
+    # GENCODE writes gene_type/transcript_type, Ensembl gene_biotype. Take
+    # whichever is there; an empty string means the GTF does not say.
+    bt_re = re.compile(r'(?:transcript_type|transcript_biotype|gene_type|'
+                       r'gene_biotype) "([^"]+)"')
     with opener(path) as fh:
         for line in fh:
             if not line or line[0] == "#":
@@ -136,12 +128,9 @@ def read_gtf_exons(path, feature="exon"):
             if d is None:
                 g = gid_re.search(f[8]) or gid2_re.search(f[8])
                 b = bt_re.search(f[8])
-                gb = gbt_re.search(f[8])
                 d = tx[t] = {"chrom": f[0], "strand": f[6],
                              "gene": g.group(1) if g else t, "exons": [],
-                             "biotype": (b or gb).group(1) if (b or gb)
-                             else "",
-                             "gene_biotype": gb.group(1) if gb else ""}
+                             "biotype": b.group(1) if b else ""}
             d["exons"].append((int(f[3]), int(f[4])))
     for d in tx.values():
         d["exons"].sort()
@@ -550,44 +539,6 @@ def main():
                          "what it should: the peptide is in a frame of some "
                          "OTHER reference transcript, and the non-coding row "
                          "is then dropped like any other.")
-    ap.add_argument("--sixframe-biotypes", default="",
-                    help="comma-separated transcript biotypes that are the "
-                         "ONLY ones the six-frame search set is built from, "
-                         "e.g. protein_coding. The inverse of "
-                         "--sixframe-exclude-biotypes and the better way round "
-                         "for the non-coding classes: excluding lincRNA still "
-                         "leaves every pseudogene, retained intron and TEC "
-                         "transcript in the search set, so a non-coding ORF "
-                         "peptide is dropped for occurring in a frame of "
-                         "another un-translated transcript, which is no "
-                         "evidence that the peptide is canonical. Restricting "
-                         "the search to protein_coding asks the question that "
-                         "was meant: is this peptide in some frame of a "
-                         "transcript that is actually translated. Resolved "
-                         "from --reference-gtf, and GENCODE-style headers are "
-                         "matched on their biotype field as well. Cannot be "
-                         "combined with --sixframe-exclude-biotypes.")
-    ap.add_argument("--sixframe-noncoding", default="drop",
-                    choices=["drop", "record"],
-                    help="what a six-frame hit does to a non-coding ORF "
-                         "candidate once the search set has been restricted "
-                         "so that the hit is not a tautology. drop (default): "
-                         "discard the row. record: keep it and flag it in "
-                         "in_reference_sixframe. The case for record is that "
-                         "the reference proteome check runs first over the "
-                         "same peptides, so every hit still standing at this "
-                         "step is in a frame of the reference that nothing "
-                         "translates, which is not evidence that the peptide "
-                         "is already made. Either way the row's fate is on "
-                         "the record in --dropped-out or in the column.")
-    ap.add_argument("--dropped-out",
-                    help="write every candidate the reference check discards "
-                         "to this TSV, one row per candidate, with the reason "
-                         "and the reference sequence that matched. Without it "
-                         "a drop leaves nothing behind but a count in the "
-                         "report, so a peptide that was tiled and then "
-                         "filtered cannot be told from one that was never "
-                         "tiled.")
     ap.add_argument("--drop-sixframe", action="store_true",
                     help="drop non-coding ORF peptides that occur in a "
                          "six-frame translation of the reference as well, "
@@ -913,11 +864,11 @@ def main():
         if not a.proteome:
             sys.exit("--reference-check needs --proteome")
         peps = sorted({r["peptide"] for r in rows})
+        hits = set()
         log(f"reference check against the proteome ({len(peps):,} peptides) …")
-        prot_src = grep_hits(peps, a.proteome, protein=True, with_sources=True)
-        hits = set(prot_src)
+        hits |= grep_hits(peps, a.proteome, protein=True)
         log(f"  {len(hits):,} found in the reference proteome")
-        sixframe, sf_src = set(), {}
+        sixframe = set()
         if a.reference_check == "sixframe":
             if not a.sixframe_fasta:
                 sys.exit("--reference-check sixframe needs --sixframe-fasta")
@@ -926,39 +877,17 @@ def main():
                 f"({len(remaining):,} peptides still standing) …")
             excl = [b.strip() for b in
                     a.sixframe_exclude_biotypes.split(",") if b.strip()]
-            incl = [b.strip() for b in
-                    a.sixframe_biotypes.split(",") if b.strip()]
-            if excl and incl:
-                sys.exit("--sixframe-biotypes and --sixframe-exclude-biotypes "
-                         "are two ways of saying the same thing and cannot be "
-                         "combined: give the biotypes the search set is built "
-                         "FROM, or the ones left out of it, not both")
-            skip_ids, keep_ids = set(), set()
-            if excl or incl:
-                want = {b.lower() for b in (incl or excl)}
-                target = keep_ids if incl else skip_ids
-                n_tx = 0
+            skip_ids = set()
+            if excl:
+                want = {b.lower() for b in excl}
                 for t, d in read_gtf_exons(a.reference_gtf).items():
                     if (d.get("biotype") or "").lower() in want:
-                        n_tx += 1
-                        target.add(t)
-                        target.add(t.split(".")[0])
-                if incl:
-                    log(f"  building the search set from the {n_tx:,} "
-                        f"{'/'.join(incl)} transcripts only")
-                else:
-                    log(f"  leaving {n_tx:,} {'/'.join(excl)} transcripts out "
-                        f"of the search")
-                if not n_tx:
-                    log(f"  WARNING: no transcript in {a.reference_gtf} "
-                        f"carries any of those biotypes, so the restriction "
-                        f"falls back to the FASTA's own header fields and may "
-                        f"not act at all")
-            sf_src = sixframe_hits(remaining, a.sixframe_fasta,
-                                   skip_ids=skip_ids, skip_biotypes=excl,
-                                   keep_ids=keep_ids, keep_biotypes=incl,
-                                   with_sources=True)
-            sixframe = set(sf_src)
+                        skip_ids.add(t)
+                        skip_ids.add(t.split(".")[0])
+                log(f"  leaving {len(skip_ids) // 2 or len(skip_ids):,} "
+                    f"{'/'.join(excl)} transcripts out of the search")
+            sixframe = sixframe_hits(remaining, a.sixframe_fasta,
+                                     skip_ids=skip_ids, skip_biotypes=excl)
             log(f"  {len(sixframe):,} more found in a six-frame translation")
         # A six-frame hit means different things to different classes, so it
         # is not one rule.
@@ -975,25 +904,8 @@ def main():
         # whole question the class asks, and the six-frame search cannot
         # answer it. So the hit is recorded in in_reference_sixframe and the
         # row is kept. Pass --drop-sixframe for the old behaviour.
-        #
-        # Whichever transcripts the search set is built from, a hit that
-        # reaches this step is in a frame that nothing translates: the
-        # translated frames of the reference are the reference proteome, and
-        # the proteome check has already run over the same peptides. So
-        # restricting the search set to protein_coding sharpens what a hit
-        # means for the junction and unannotated classes, where the question
-        # is whether the sequence exists in the reference at all, and does
-        # not make an untranslated frame any more translated for the
-        # non-coding class. --sixframe-noncoding says which of those two
-        # readings to apply.
         drop_sixframe_for = {"novel_junction", "unannotated"}
-        nc_want = {b.strip().lower() for b in a.noncoding_biotypes.split(",")
-                   if b.strip()}
-        sf_incl = {b.strip().lower() for b in a.sixframe_biotypes.split(",")
-                   if b.strip()}
-        restricted = bool(a.sixframe_exclude_biotypes.strip()
-                          or (sf_incl and not sf_incl & nc_want))
-        if restricted and a.sixframe_noncoding == "drop":
+        if a.sixframe_exclude_biotypes.strip():
             # The search set no longer contains the transcripts this class came
             # from, so a hit is now evidence rather than a tautology, and the
             # row is dropped like any other.
@@ -1003,51 +915,21 @@ def main():
                                           else "")
         def is_dropped(r):
             if r["peptide"] in hits:
-                return ("in the reference proteome",
-                        prot_src.get(r["peptide"], ""))
+                return "in the reference proteome"
             if r["peptide"] in sixframe and (
                     a.drop_sixframe or r["origin"] in drop_sixframe_for):
-                return ("in a six-frame translation of the reference",
-                        sf_src.get(r["peptide"], ""))
-            return ("", "")
-        drop_rows, kept = [], []
+                return "in a six-frame translation of the reference"
+            return ""
         for r in rows:
-            why, src = is_dropped(r)
-            if not why:
-                kept.append(r)
-                continue
-            dropped[r["peptide"]] = why
-            d = dict(r)
-            d["drop_reason"] = why
-            d["drop_matched"] = src
-            drop_rows.append(d)
-        if a.dropped_out:
-            write_dropped(a.dropped_out, drop_rows)
-            log(f"wrote {a.dropped_out} ({len(drop_rows):,} dropped "
-                f"candidates, with the reason and the sequence that matched)")
-            by = {}
-            for d in drop_rows:
-                by[(d["origin"], d["drop_reason"])] = by.get(
-                    (d["origin"], d["drop_reason"]), 0) + 1
-            for (o, w), n in sorted(by.items()):
-                log(f"  {o or '(unlabelled)'}: {n:,} {w}")
-        elif drop_rows:
-            log(f"  NOTE: {len(drop_rows):,} candidates were dropped by the "
-                f"reference check and no record of them is being written. "
-                f"Pass --dropped-out to get one; without it a candidate that "
-                f"was tiled and then filtered looks exactly like one that was "
-                f"never tiled.")
+            why = is_dropped(r)
+            if why:
+                dropped[r["peptide"]] = why
+        kept = [r for r in rows if not is_dropped(r)]
         n_recorded = sum(1 for r in kept if r["in_reference_sixframe"])
         if n_recorded:
-            why_kept = ("the frame they were found in is one nothing "
-                        "translates, the translated frames being the "
-                        "reference proteome, which was checked first"
-                        if restricted else
-                        "their class lives in reference transcripts by "
-                        "construction")
             log(f"  {n_recorded:,} kept with in_reference_sixframe=yes: "
-                f"{why_kept}, so a six-frame hit is not evidence against "
-                f"them")
+                f"their class lives in reference transcripts by construction, "
+                f"so a six-frame hit is not evidence against them")
         rows = kept
     log(f"{len(rows):,} peptides survive as genuinely novel")
 
@@ -1126,13 +1008,8 @@ def main():
             fh.write(f"dropped as present in the reference: {len(dropped):,}\n")
             fh.write(f"surviving: {len(rows):,}\n")
             fh.write(f"reference check: {a.reference_check}\n")
-            sf_from = a.sixframe_biotypes or "(every transcript in the FASTA)"
-            fh.write(f"six-frame search set built from biotypes: "
-                     f"{sf_from}\n")
             fh.write(f"biotypes left out of the six-frame search: "
                      f"{a.sixframe_exclude_biotypes or '(none)'}\n")
-            fh.write(f"dropped-candidate ledger: "
-                     f"{a.dropped_out or '(not written)'}\n")
             fh.write(f"kept with in_reference_sixframe=yes: "
                      f"{sum(1 for r in rows if r.get('in_reference_sixframe')):,}"
                      f"\n")
@@ -1143,52 +1020,22 @@ def main():
     return 0
 
 
-DROPPED_FIELDS = ("sample_id", "peptide", "hla_allele", "gene", "origin",
-                  "transcript", "chrom", "junction", "strand", "frame",
-                  "frame_support", "biotype", "orf_id", "drop_reason",
-                  "drop_matched")
-
-
-def write_dropped(path, rows):
-    """The ledger of candidates the reference check discarded.
-
-    One row per dropped candidate, not per peptide: the same peptide can be
-    tiled from several transcripts and a reviewer asking why a validated
-    ligand is missing needs to see each of them. drop_matched names the
-    reference sequence the peptide was found in, so "tiled then filtered" can
-    be told from "never tiled" and the filter's own verdict can be checked.
-    """
-    with open(path, "w", newline="") as fh:
-        w = csv.DictWriter(fh, delimiter="\t", fieldnames=list(DROPPED_FIELDS),
-                           extrasaction="ignore", lineterminator="\n")
-        w.writeheader()
-        for r in rows:
-            w.writerow(r)
-
-
-def grep_hits(peps, fasta, protein=True, with_sources=False):
-    """Fixed-string search for each peptide in a FASTA, sequence lines joined.
-
-    with_sources returns {peptide: header of a record it was found in} instead
-    of a set. Any one matching record is reported, not all of them.
-    """
+def grep_hits(peps, fasta, protein=True):
+    """Fixed-string search for each peptide in a FASTA, sequence lines joined."""
     with tempfile.TemporaryDirectory() as td:
         flat = os.path.join(td, "flat.txt")
-        src = []
         with open(flat, "w") as out, opener(fasta) as fh:
-            buf, header = [], ""
+            buf = []
             for line in fh:
                 if line[0] == ">":
                     if buf:
                         out.write("".join(buf).upper() + "\n")
-                        src.append(header)
-                    buf, header = [], line[1:].strip()
+                    buf = []
                 else:
                     buf.append(line.strip())
             if buf:
                 out.write("".join(buf).upper() + "\n")
-                src.append(header)
-        return _grep(peps, flat, td, src if with_sources else None)
+        return _grep(peps, flat, td)
 
 
 # The column names run_pipeline.read_tpm accepts, kept in step with it. This
@@ -1265,11 +1112,8 @@ def expression_keys(path):
     return keys
 
 
-def _grep(peps, search_file, td, line_src=None):
+def _grep(peps, search_file, td):
     """Which of `peps` occur anywhere in the search set. -> set
-
-    line_src, when given, is one label per line of search_file; the return is
-    then {peptide: label of a line it was found on} instead of a set.
 
     `grep -o` reports NON-overlapping matches: having matched one needle it
     resumes scanning after it, so a second needle overlapping the first is
@@ -1282,54 +1126,31 @@ def _grep(peps, search_file, td, line_src=None):
     least one match if any did.
     """
     if not peps:
-        return {} if line_src is not None else set()
+        return set()
     pat = os.path.join(td, "pat.txt")
-    hits = {}
-
-    def label(lineno):
-        if line_src is None:
-            return ""
-        i = lineno - 1
-        return line_src[i] if 0 <= i < len(line_src) else ""
-
     if shutil.which("grep"):
-        remaining = list(peps)
-        want = set(remaining)
+        hits, remaining = set(), list(peps)
         while remaining:
             with open(pat, "w") as fh:
                 fh.write("\n".join(remaining) + "\n")
-            cmd = ["grep", "-o", "-F", "-f", pat, search_file]
-            if line_src is not None:
-                cmd.insert(1, "-n")
-            r = subprocess.run(cmd, capture_output=True, text=True)
-            found = set()
-            for line in r.stdout.split("\n"):
-                if not line:
-                    continue
-                if line_src is None:
-                    p, n = line, 0
-                else:
-                    num, _, p = line.partition(":")
-                    try:
-                        n = int(num)
-                    except ValueError:
-                        continue
-                if p in want and p not in hits:
-                    hits[p] = label(n)
-                    found.add(p)
+            r = subprocess.run(["grep", "-o", "-F", "-f", pat, search_file],
+                               capture_output=True, text=True)
+            found = {l for l in r.stdout.split("\n") if l} & set(remaining)
             if not found:
                 break
-            remaining = [p for p in remaining if p not in hits]
-    else:
-        for n, line in enumerate(open(search_file), 1):
+            hits |= found
+            remaining = [p for p in remaining if p not in found]
+        return hits
+    hits = set()
+    with open(search_file) as fh:
+        for line in fh:
             for p in peps:
-                if p not in hits and p in line:
-                    hits[p] = label(n)
-    return hits if line_src is not None else set(hits)
+                if p in line:
+                    hits.add(p)
+    return hits
 
 
-def sixframe_hits(peps, nt_fasta, skip_ids=(), skip_biotypes=(),
-                  keep_ids=(), keep_biotypes=(), with_sources=False):
+def sixframe_hits(peps, nt_fasta, skip_ids=(), skip_biotypes=()):
     """Translate a nucleotide FASTA in all six frames and search it.
 
     skip_ids      transcript ids to leave out of the search, matched on the
@@ -1339,44 +1160,20 @@ def sixframe_hits(peps, nt_fasta, skip_ids=(), skip_biotypes=(),
                   fields of a GENCODE-style header. Covers a transcript FASTA
                   downloaded from GENCODE, where the ids alone would not tell
                   you the biotype.
-    keep_ids      the inverse: when given, ONLY these transcript ids are in
-                  the search set.
-    keep_biotypes the inverse of skip_biotypes, matched the same way. A record
-                  is kept if its id is in keep_ids or its header carries one
-                  of these biotypes.
-    with_sources  return {peptide: "transcript_id frame"} instead of a set.
 
-    Restricting the search set is how the check stays meaningful for a class
+    Leaving transcripts out is how the check stays meaningful for a class
     whose own source transcripts are in the reference: a lincRNA ORF peptide
     is in a frame of its own lincRNA transcript by construction, so with those
-    transcripts in the search set the search can only ever say yes. Leaving
-    them out is the blunt version; building the set from protein_coding
-    transcripts alone is the sharp one, because the question the check is
-    there to ask is whether the peptide is already made from a transcript that
-    is actually translated, and a pseudogene or a retained intron answers that
-    question no better than the lincRNA itself does.
+    transcripts in the search set the search can only ever say yes.
     """
     if not peps:
-        return {} if with_sources else set()
+        return set()
     skip_ids = set(skip_ids)
     skip_biotypes = {b.lower() for b in skip_biotypes if b}
-    keep_ids = set(keep_ids)
-    keep_biotypes = {b.lower() for b in keep_biotypes if b}
-    restricting = bool(keep_ids or keep_biotypes)
-
-    def tx_id(header):
-        fields = header.split("|")
-        return fields[0].split()[0] if fields[0].split() else ""
 
     def skipped(header):
         fields = header.split("|")
-        first = tx_id(header)
-        if restricting:
-            if first in keep_ids or first.split(".")[0] in keep_ids:
-                return False
-            if any(f.strip().lower() in keep_biotypes for f in fields[1:]):
-                return False
-            return True
+        first = fields[0].split()[0] if fields[0].split() else ""
         if first in skip_ids or first.split(".")[0] in skip_ids:
             return True
         return any(f.strip().lower() in skip_biotypes for f in fields[1:])
@@ -1384,7 +1181,6 @@ def sixframe_hits(peps, nt_fasta, skip_ids=(), skip_biotypes=(),
     with tempfile.TemporaryDirectory() as td:
         flat = os.path.join(td, "sixframe.txt")
         n, left_out = 0, 0
-        src = [] if with_sources else None
         with open(flat, "w") as out, opener(nt_fasta) as fh:
             buf, header = [], ""
 
@@ -1392,15 +1188,13 @@ def sixframe_hits(peps, nt_fasta, skip_ids=(), skip_biotypes=(),
                 nonlocal n, left_out
                 if not seq:
                     return
-                if (skip_ids or skip_biotypes or restricting) and skipped(header):
+                if (skip_ids or skip_biotypes) and skipped(header):
                     left_out += 1
                     return
                 n += 1
-                for strand, s in (("+", seq), ("-", revcomp(seq))):
+                for s in (seq, revcomp(seq)):
                     for f in (0, 1, 2):
                         out.write(translate(s[f:]) + "\n")
-                        if src is not None:
-                            src.append(f"{tx_id(header)} frame {strand}{f + 1}")
             for line in fh:
                 if line[0] == ">":
                     emit("".join(buf).upper(), header)
@@ -1409,20 +1203,7 @@ def sixframe_hits(peps, nt_fasta, skip_ids=(), skip_biotypes=(),
                     buf.append(line.strip())
             emit("".join(buf).upper(), header)
         print(f"  translated {n:,} sequences in six frames", file=sys.stderr)
-        if restricting:
-            if not n:
-                print(f"  WARNING: the six-frame search set was restricted by "
-                      f"biotype and nothing matched, so the search set is "
-                      f"EMPTY and the check can only say no. Either this "
-                      f"FASTA's headers carry ids the reference GTF does not "
-                      f"know, or the biotype names do not match the "
-                      f"annotation's spelling.", file=sys.stderr)
-            else:
-                print(f"  left {left_out:,} transcripts out: the search set "
-                      f"is the {n:,} records of the biotypes asked for, so a "
-                      f"hit means the peptide is in a frame of one of those",
-                      file=sys.stderr)
-        elif left_out:
+        if left_out:
             print(f"  left {left_out:,} transcripts out of the search: "
                   f"their biotype is one the non-coding class comes from, so "
                   f"a hit in them would say nothing", file=sys.stderr)
@@ -1433,7 +1214,7 @@ def sixframe_hits(peps, nt_fasta, skip_ids=(), skip_biotypes=(),
                   f"its headers do not carry ids the reference GTF knows. "
                   f"The check is then still self-fulfilling for the "
                   f"non-coding class.", file=sys.stderr)
-        return _grep(peps, flat, td, src)
+        return _grep(peps, flat, td)
 
 
 if __name__ == "__main__":
