@@ -310,6 +310,17 @@ def main():
                          "transcript biotypes to leave OUT of the six-frame "
                          "search set rather than the ones to build it from. "
                          "Give one or the other, not both.")
+    ap.add_argument("--sixframe-noncoding", default="drop",
+                    choices=["drop", "record"],
+                    help="what a six-frame hit does to a non-coding ORF "
+                         "candidate: drop the row (default) or keep it with "
+                         "in_reference_sixframe set. Because the reference "
+                         "proteome check runs first, a hit that reaches the "
+                         "six-frame step is always in a frame of the "
+                         "reference that nothing translates, so record is the "
+                         "reading that does not treat an untranslated frame "
+                         "as evidence the peptide is already made. Both are "
+                         "recorded either way: see dropped_candidates.tsv.")
     ap.add_argument("--sixframe-include-noncoding", action="store_true",
                     help="keep non-coding transcripts in the six-frame "
                          "search set even with --noncoding. Hits are then "
@@ -836,7 +847,8 @@ def main():
         elif excl or incl:
             log("  the six-frame biotype restriction has nothing to act on "
                 "without a six-frame check")
-        cmd += ["--dropped-out", os.path.join(a.out_dir,
+        cmd += ["--sixframe-noncoding", a.sixframe_noncoding,
+                "--dropped-out", os.path.join(a.out_dir,
                                               "dropped_novel.tsv")]
         if do_noncoding:
             cmd += ["--noncoding", "--noncoding-genes",

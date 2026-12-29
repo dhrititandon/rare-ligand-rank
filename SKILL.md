@@ -70,7 +70,7 @@ before any real run**:
 ```bash
 python $PACK/tool/scripts/selftest.py   # 28 checks, the scoring model
 python $PACK/selftest_novel.py          # 54 checks, the junction machinery
-python $PACK/selftest_variants.py       # 71 checks, variants, fusions, TE inputs
+python $PACK/selftest_variants.py       # 73 checks, variants, fusions, TE inputs
 ```
 
 `$PACK/examples/` holds a miniature, self-consistent dataset: a 7 kb genome,
@@ -358,6 +358,18 @@ State these when reporting results. Each one has bitten this pipeline.
    blacklist. `--sixframe-include-noncoding` searches the whole FASTA, and
    those rows are then kept with `in_reference_sixframe = yes` rather than
    dropped.
+
+   **A six-frame hit is always an untranslated frame.** The reference
+   proteome check runs first, over the same peptides, and the translated
+   frames of the reference are the reference proteome. So whatever the
+   search set is built from, a peptide still standing at the six-frame step
+   can only match a frame nothing translates. For the junction and
+   unannotated classes that is still the right test, because the question
+   there is whether the sequence exists in the reference at all. For the
+   non-coding class it is not evidence that the peptide is already made, and
+   `--sixframe-noncoding record` keeps those rows with
+   `in_reference_sixframe = yes` instead of dropping them. Whichever you
+   use, say which, because it changes what "novel" means in the table.
 
    **Every drop is written down.** `dropped_candidates.tsv` in the run
    directory holds one row per discarded candidate with the reason and, for a

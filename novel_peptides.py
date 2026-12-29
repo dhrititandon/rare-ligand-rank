@@ -556,6 +556,19 @@ def main():
                          "from --reference-gtf, and GENCODE-style headers are "
                          "matched on their biotype field as well. Cannot be "
                          "combined with --sixframe-exclude-biotypes.")
+    ap.add_argument("--sixframe-noncoding", default="drop",
+                    choices=["drop", "record"],
+                    help="what a six-frame hit does to a non-coding ORF "
+                         "candidate once the search set has been restricted "
+                         "so that the hit is not a tautology. drop (default): "
+                         "discard the row. record: keep it and flag it in "
+                         "in_reference_sixframe. The case for record is that "
+                         "the reference proteome check runs first over the "
+                         "same peptides, so every hit still standing at this "
+                         "step is in a frame of the reference that nothing "
+                         "translates, which is not evidence that the peptide "
+                         "is already made. Either way the row's fate is on "
+                         "the record in --dropped-out or in the column.")
     ap.add_argument("--dropped-out",
                     help="write every candidate the reference check discards "
                          "to this TSV, one row per candidate, with the reason "
@@ -951,13 +964,25 @@ def main():
         # whole question the class asks, and the six-frame search cannot
         # answer it. So the hit is recorded in in_reference_sixframe and the
         # row is kept. Pass --drop-sixframe for the old behaviour.
+        #
+        # Whichever transcripts the search set is built from, a hit that
+        # reaches this step is in a frame that nothing translates: the
+        # translated frames of the reference are the reference proteome, and
+        # the proteome check has already run over the same peptides. So
+        # restricting the search set to protein_coding sharpens what a hit
+        # means for the junction and unannotated classes, where the question
+        # is whether the sequence exists in the reference at all, and does
+        # not make an untranslated frame any more translated for the
+        # non-coding class. --sixframe-noncoding says which of those two
+        # readings to apply.
         drop_sixframe_for = {"novel_junction", "unannotated"}
         nc_want = {b.strip().lower() for b in a.noncoding_biotypes.split(",")
                    if b.strip()}
         sf_incl = {b.strip().lower() for b in a.sixframe_biotypes.split(",")
                    if b.strip()}
-        if a.sixframe_exclude_biotypes.strip() or (sf_incl
-                                                   and not sf_incl & nc_want):
+        restricted = bool(a.sixframe_exclude_biotypes.strip()
+                          or (sf_incl and not sf_incl & nc_want))
+        if restricted and a.sixframe_noncoding == "drop":
             # The search set no longer contains the transcripts this class came
             # from, so a hit is now evidence rather than a tautology, and the
             # row is dropped like any other.
@@ -1003,9 +1028,15 @@ def main():
                 f"never tiled.")
         n_recorded = sum(1 for r in kept if r["in_reference_sixframe"])
         if n_recorded:
+            why_kept = ("the frame they were found in is one nothing "
+                        "translates, the translated frames being the "
+                        "reference proteome, which was checked first"
+                        if restricted else
+                        "their class lives in reference transcripts by "
+                        "construction")
             log(f"  {n_recorded:,} kept with in_reference_sixframe=yes: "
-                f"their class lives in reference transcripts by construction, "
-                f"so a six-frame hit is not evidence against them")
+                f"{why_kept}, so a six-frame hit is not evidence against "
+                f"them")
         rows = kept
     log(f"{len(rows):,} peptides survive as genuinely novel")
 

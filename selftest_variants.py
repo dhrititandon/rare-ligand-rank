@@ -503,6 +503,8 @@ def main():
 
         excl_only, r_e = nc_run(["--sixframe-exclude-biotypes", "lincRNA"],
                                 "excl")
+        recorded, r_r = nc_run(["--sixframe-exclude-biotypes", "lincRNA",
+                                "--sixframe-noncoding", "record"], "rec")
         coding, r_c = nc_run(["--sixframe-biotypes", "protein_coding"], "incl")
         check("excluding lincRNA still searches the pseudogene, so the "
               "lincRNA's own peptides are dropped for matching a transcript "
@@ -511,6 +513,14 @@ def main():
         check("building the search set from protein_coding instead keeps "
               "them: no coding transcript makes them", len(coding) > 0,
               f"rc={r_c.returncode}; {(r_c.stderr or '')[-300:]}")
+        check("--sixframe-noncoding record keeps the same rows and flags "
+              "them instead, because the frame they matched is one nothing "
+              "translates", recorded == coding and len(recorded) > 0,
+              f"{len(recorded)} recorded vs {len(coding)} coding-only")
+        check("and nothing is then written to the ledger for them",
+              os.path.getsize(os.path.join(d, "drop_rec.tsv"))
+              == len("\t".join(np_.DROPPED_FIELDS)) + 1,
+              f"{os.path.getsize(os.path.join(d, 'drop_rec.tsv'))} bytes")
         dropped_rows = list(csv.DictReader(
             open(os.path.join(d, "drop_excl.tsv")), delimiter="\t"))
         check("and the drop is on the record, one row per candidate, not a "

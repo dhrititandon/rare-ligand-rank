@@ -118,7 +118,7 @@ a real run:
 
 ```bash
 python selftest_novel.py          # 54 checks, junction and ORF generation
-python selftest_variants.py       # 71 checks, variants, fusions, novelty check
+python selftest_variants.py       # 73 checks, variants, fusions, novelty check
 python tool/scripts/selftest.py   # 28 checks, the scoring model
 ```
 
