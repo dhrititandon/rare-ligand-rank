@@ -1,0 +1,5 @@
+# Background runs: 140,000 peptide-allele batches, ~12 MB of TSV.
+# reproduce.sh regenerates them.
+work/
+proteome/
+inputs/background_self_9mer_*.txt

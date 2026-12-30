@@ -76,6 +76,46 @@ ALIASES = {
 }
 
 
+def core_families(ranked_peptides, min_overlap=8):
+    """Group a ranking into core families. Reporting only, never filtering.
+
+    A shortlist of N peptides is not N hypotheses: tiling a protein, or
+    walking a fusion breakpoint, yields length variants and shifted windows of
+    the same stretch of sequence. Two peptides are in the same family when
+    they share a contiguous window of `min_overlap` residues, 8 being the
+    shortest class-I ligand.
+
+    Grouping is greedy from the top of the ranking: each peptide joins the
+    first family head it overlaps, or opens a family of its own. Connected
+    components would be wrong here — input tiled at step 1 has every 9-mer
+    sharing 8 residues with its neighbour, so single linkage chains a whole
+    protein into one family and ends up counting genes rather than cores.
+
+    Returns {peptide: head peptide}.
+    """
+    heads: list[str] = []
+    index: dict[str, list[int]] = {}      # window -> heads carrying it
+    assign: dict[str, str] = {}
+    for p in ranked_peptides:
+        if p in assign:
+            continue
+        ws = {p[i:i + min_overlap] for i in range(len(p) - min_overlap + 1)} \
+            if len(p) >= min_overlap else set()
+        hit = None
+        for w in ws:
+            for h in index.get(w, ()):
+                if hit is None or h < hit:
+                    hit = h               # earliest head ranked highest
+        if hit is None:
+            heads.append(p)
+            for w in ws:
+                index.setdefault(w, []).append(len(heads) - 1)
+            assign[p] = p
+        else:
+            assign[p] = heads[hit]
+    return assign
+
+
 def percentiles(values):
     """Rank-normalise to 0-1 within this run, highest value -> 1.
 
@@ -620,6 +660,33 @@ def main():
                 topp = {r["peptide"] for r in results["presence"][:max(1, n // 10)]}
                 fh.write(f"  top decile overlap: {len(topb & topp)} of "
                          f"{len(topb)}\n")
+        # How many distinct cores the panel actually covers. A count, not a
+        # filter: nothing is dropped and no score changes. On a tiled run this
+        # is usually near the panel size, which is itself worth knowing — it
+        # says the ranking is not spending slots twice. On a fusion run it can
+        # be far lower, because a breakpoint has only a few cores to offer.
+        if "blindspot" in results:
+            ranked_peps = [r["peptide"] for r in results["blindspot"]
+                           if r.get("peptide")]
+            if ranked_peps:
+                fam = core_families(ranked_peps)
+                sizes = {}
+                for p in ranked_peps:
+                    sizes[fam[p]] = sizes.get(fam[p], 0) + 1
+                biggest = max(sizes.items(), key=lambda kv: kv[1])
+                fh.write("\ncore families (shared 8-residue window):\n")
+                fh.write(f"  {len(ranked_peps):,} ranked peptides cover "
+                         f"{len(sizes):,} distinct cores\n")
+                fh.write(f"  largest family: {biggest[1]} peptides, headed by "
+                         f"{biggest[0]}\n")
+                if a.top:
+                    head = ranked_peps[:a.top]
+                    fh.write(f"  top {a.top}: {len({fam[p] for p in head})} "
+                             f"distinct cores of {len(head)} peptides\n")
+                fh.write("  A family is one hypothesis. Within a family the "
+                         "ranking picks a length variant, and that choice is "
+                         "not validated — order the family, not just its "
+                         "head, where it matters.\n")
         fh.write(f"dropped rows: {len(dropped)}\n")
         for row, pep, why in dropped:
             fh.write(f"  line {row}: {pep or '(blank)'} — {why}\n")
