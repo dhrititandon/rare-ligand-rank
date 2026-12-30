@@ -118,7 +118,7 @@ a real run:
 
 ```bash
 python selftest_novel.py          # 54 checks, junction and ORF generation
-python selftest_variants.py       # 74 checks, variants, fusions, novelty check
+python selftest_variants.py       # 76 checks, variants, fusions, novelty check
 python tool/scripts/selftest.py   # 28 checks, the scoring model
 ```
 
@@ -149,6 +149,7 @@ python run_pipeline.py \
     --proteome        examples/proteome.fa \
     --tpm             examples/tpm.tsv \
     --sixframe-fasta  examples/reference_transcripts.fa \
+    --six-frame \
     --alleles         "HLA-A*02:01" \
     --out-dir         example_run
 ```
@@ -169,7 +170,7 @@ python run_pipeline.py \
     --known-junctions normals_junctions.tsv \
     --alleles         "HLA-A*02:01,HLA-B*07:02" \
     --sample-id       Treatment_1 \
-    --build-sixframe \
+    --build-sixframe --six-frame \
     --out-dir         run_junctions
 ```
 
@@ -192,7 +193,7 @@ python run_pipeline.py \
     --tpm             te_tpm.tsv \
     --alleles         "HLA-A*02:01,HLA-B*44:03" \
     --sample-id       Treatment_1 \
-    --build-sixframe \
+    --build-sixframe --six-frame \
     --max-candidates  500000 \
     --out-dir         run_unannotated
 ```
@@ -223,15 +224,26 @@ python run_pipeline.py \
     --noncoding-genes tpm.tsv \
     --alleles         "HLA-A*02:01" \
     --sample-id       Treatment_1 \
-    --build-sixframe \
+    --build-sixframe --six-frame-coding \
     --out-dir         run_lincrna
 ```
+
+The flag also decides which FASTA `--build-sixframe` writes:
+`reference_cds.fa.gz` in coding mode, `reference_transcripts.fa.gz` under
+`--six-frame`. The two are different search sets under different names, so a
+FASTA built for one run can be reused by another only if both used the same
+flag; point a coding run at a whole-transcript FASTA and the check silently
+answers a wider question.
 
 `--tpm` is your ordinary expression table, not a lincRNA-only one. The class
 tiles only the lincRNA genes that appear in it, because tiling every lincRNA in
 GENCODE is tens of millions of peptides; `--noncoding-genes` takes a different
-list if you want one. Enabling `--lincrna` also makes the six-frame
-check `--six-frame-coding`: the search set is the CDS of the protein-coding
+list if you want one. One of `--six-frame` and `--six-frame-coding` is
+**required** on any run that does a six-frame check, so that which search set
+a run used is on the command rather than inferred from the other flags; a run
+with neither `--sixframe-fasta` nor `--build-sixframe` does no such check and
+does not want either flag. `--six-frame-coding` is the one a non-coding run
+wants: the search set is the CDS of the protein-coding
 transcripts and nothing else, so a lincRNA ORF peptide is dropped when that
 sequence is in a coding transcript and kept when the only copy is another
 pseudogene or retained intron. Pass `--six-frame` for the other option, every
@@ -253,7 +265,7 @@ python run_pipeline.py \
     --tpm             tpm.tsv \
     --alleles         "HLA-A*02:01" \
     --sample-id       Treatment_1 \
-    --build-sixframe \
+    --build-sixframe --six-frame \
     --out-dir         run_variants
 ```
 
@@ -278,7 +290,7 @@ python run_pipeline.py \
     --tpm             tpm.tsv \
     --alleles         "HLA-A*02:01" \
     --sample-id       Treatment_1 \
-    --build-sixframe \
+    --build-sixframe --six-frame \
     --out-dir         run_fusions
 ```
 
@@ -338,7 +350,7 @@ python run_pipeline.py \
     --proteome        UP000005640_9606.fasta.gz \
     --alleles         "HLA-A*02:01,HLA-B*44:03" \
     --sample-id       Treatment_1 \
-    --build-sixframe \
+    --build-sixframe --six-frame \
     --out-dir         run_treatment_vs_control
 ```
 
